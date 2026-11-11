@@ -11,8 +11,10 @@ HF's own progress bars stay off (`difflab/__init__.py`): a download reports its 
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -362,13 +364,25 @@ def _download(url: str, path: Path, sha256: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(path.suffix + ".partial")
     digest = hashlib.sha256()
-    request = urllib.request.Request(url, headers={"User-Agent": "difflab"})
-    with urllib.request.urlopen(request) as response, partial.open("wb") as out:
-        total = int(response.headers.get("Content-Length") or 0)
-        with ui.transfer(f"Fetching {path.name}", total, lambda: out.tell()):
-            while block := response.read(1 << 20):
-                digest.update(block)
-                out.write(block)
+    with partial.open("wb") as out, contextlib.ExitStack() as shown:
+        total = 0
+        while not out.tell() or out.tell() < total:
+            # http.client ends `read(n)` quietly when the connection drops short of Content-Length, which left
+            # a 22.9 GB file cut off and failed it on its sha256 after 11 minutes (2026-11-11).
+            start = out.tell()
+            headers = {"User-Agent": "difflab"} | ({"Range": f"bytes={start}-"} if start else {})
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as response:
+                if start and response.status != 206:
+                    raise ConnectionError(f"{path.name} stopped at {start:,} of {total:,} bytes and cannot resume")
+                if not start:
+                    total = int(response.headers.get("Content-Length") or 0)
+                    shown.enter_context(ui.transfer(f"Fetching {path.name}", total, out.tell))
+                with contextlib.suppress(ConnectionError, TimeoutError, http.client.HTTPException):
+                    while block := response.read(1 << 20):
+                        digest.update(block)
+                        out.write(block)
+            if out.tell() == start:
+                raise ConnectionError(f"{path.name} stopped at {start:,} of {total:,} bytes")
     if digest.hexdigest() != sha256:
         partial.unlink()
         raise RuntimeError(f"{path.name} has sha256 {digest.hexdigest()}, not the pinned {sha256}")
