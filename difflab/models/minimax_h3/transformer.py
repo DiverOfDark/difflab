@@ -28,7 +28,7 @@ from torch import nn
 
 from difflab import config as app_config
 from difflab.core import ui
-from difflab.core.hub import HubFile, ModelFile
+from difflab.core.hub import ModelFile
 from difflab.models import lora, offload
 from difflab.models.convrot import ConvRotLinear, stack_lora
 from difflab.models.minimax_h3 import config, weights
@@ -233,7 +233,7 @@ def _lora_target(module: str) -> tuple[str, str] | None:
 
 
 def load(
-    weights_file: HubFile,
+    weights_file: ModelFile,
     loras: Sequence[tuple[ModelFile, float]],
     device: str | torch.device = app_config.DEVICE,
     chunk_tokens: int = config.MATMUL_CHUNK_TOKENS,

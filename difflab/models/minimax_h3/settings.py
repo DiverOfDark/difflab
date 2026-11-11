@@ -29,7 +29,7 @@ class VideoSettings(Settings):
     checkpoint: str = setting(
         f"{COMFY}:diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "model",
-        "the int8 DiT: repo@commit:path",
+        "the int8 DiT: repo@commit:path or civitai:…",
         role="video-model",
     )
     loras: str = setting(
