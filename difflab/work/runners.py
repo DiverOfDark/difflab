@@ -20,7 +20,7 @@ from difflab import config, store
 from difflab.core import audio as audio_
 from difflab.core import context, events, media, models, protocol, record, ui, video_io
 from difflab.core.cache import cache
-from difflab.core.hub import HubFile, parse_file
+from difflab.core.hub import parse_file
 from difflab.core.imaging import megapixel_size, video_length
 from difflab.core.keys import Key, key
 from difflab.core.settings import (
@@ -155,7 +155,7 @@ def run_render_clip(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[st
     references = _references(inputs)
     opening = _opening(inputs) if inputs.get("photo") is not None else None
     clip = render_chunk.render(opening, str(inputs["prompt"]), chosen, references=references)
-    stem = HubFile.parse(chosen.checkpoint).path.stem
+    stem = parse_file(chosen.checkpoint).path.stem
     path = media.save(clip, stem, chosen.seed, announce=False)
     if not inputs.get("still"):
         return {"video": store.relative(path)}
