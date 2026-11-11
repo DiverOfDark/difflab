@@ -77,15 +77,22 @@ def check(
                 )
         elif keyframe.source != store.REFS and shot.position == 0:
             problems.append(f"{name} opens the chapter, so it needs a keyframe of its own")
-        for look in [] if resolved is None or keyframes_only else resolved.waiting(shot.id):
-            assert look.casting is not None
-            made = store.shot(connection, look.casting.shot_id)
-            where = f" from shot {made.position + 1}" if made is not None and made.id != shot.id else ""
-            problems.append(
-                f"{name} shows {look.member} “{look.label}”{where}, whose picture is {_unready(look)}: "
-                "draw it, or approve it"
-            )
+        if resolved is not None and not keyframes_only:
+            problems += _waits(connection, resolved, shot)
     return problems
+
+
+def _waits(connection: Any, resolved: looks.Resolved, shot: store.Shot) -> list[str]:
+    out = []
+    for look in resolved.waiting(shot.id):
+        assert look.casting is not None
+        made = store.shot(connection, look.casting.shot_id)
+        where = f" from shot {made.position + 1}" if made is not None and made.id != shot.id else ""
+        out.append(
+            f"shot {shot.position + 1} shows {look.member} “{look.label}”{where}, whose picture is "
+            f"{_unready(look)}: draw it, or approve it"
+        )
+    return out
 
 
 def _unready(look: looks.Look) -> str:
@@ -292,6 +299,11 @@ def _queue_chapter(connection: Any, chapter_id: int, asked_by: str, keyframes_on
             for_id=keyframe_id,
         )
     if keyframes_only:
+        # A run with no job is never taken and never ends: a chat waited on one for 16 minutes (2026-11-12).
+        if not store.jobs_of(connection, run_id):
+            composed_shots = [s for s, k in zip(shots, keyframes, strict=True) if k.source == store.COMPOSED]
+            held = [wait for shot in composed_shots for wait in _waits(connection, resolved, shot)]
+            raise ValueError(held[0] if held else "no shot's keyframe is composed, so there is none to draw")
         return run_id
     previous: int | None = None
     clip_jobs: list[int] = []
