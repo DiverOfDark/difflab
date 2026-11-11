@@ -146,6 +146,7 @@ In the page (**Shots** stage), open the shot on the timeline:
 - **ACTION**, **DIALOGUE**, **CAMERA**, **SECONDS**, **SOUND** edit the plan; an edit pins the shot and its prompt is compiled again.
 - **OPENING**: open on a keyframe, on the shot before's last frame (chained), or on the references alone.
 - The keyframe can be composed again; "add the judge's issues" passes the judge's complaints to the editor.
+- A composed keyframe waits for every look its shot shows: with one not drawn or not approved, keyframes are refused with that look named. Draw or approve it first.
 - **rewrite** writes the shot's prose and prompt again; **H3 PROMPT** can be written by hand.
 - **ADD FROM BIBLE** casts another member; a cast member's look can be amended for this shot (wet clothes, a torn sleeve) and drawn.
 - **Approve · next** approves the shot and moves on; **Unpin** gives it back to the director.
