@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from difflab.project import build, files, formats, layout, load, status
+from difflab.project import build, files, formats, layout, load, status, views
 from difflab.project import draft as drafting
 
 router = APIRouter(prefix="/api/projects")
@@ -300,3 +300,91 @@ def draft(slug: str, body: dict[str, Any]) -> dict[str, Any]:
     except (LookupError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
     return {"runs": runs}
+
+
+@router.get("/{slug}/start")
+def read_start(slug: str) -> dict[str, Any]:
+    _guarded(slug)
+    return views.start(slug)
+
+
+@router.put("/{slug}/format")
+def write_format(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """The start view's format block, into project.md: title, engine, aspect, target and shot lengths."""
+    _guarded(slug)
+    text = (layout.root(slug) / layout.PROJECT).read_text()
+    meta, _ = formats.read_project(text)
+    try:
+        if "title" in body:
+            meta.title = " ".join(str(body["title"]).split())
+        if body.get("engine") in formats.ENGINES:
+            meta.engine = str(body["engine"])
+        if "aspect" in body:
+            if formats.aspect_of(body["aspect"]) is None:
+                raise ValueError(f"aspect is W:H or a number, not {body['aspect']!r}")
+            meta.aspect_said, meta.aspect = str(body["aspect"]), float(formats.aspect_of(body["aspect"]) or 1.0)
+        if "target_seconds" in body:
+            meta.target_seconds = float(body["target_seconds"])
+        if "shot_seconds" in body:
+            low, high = (float(v) for v in body["shot_seconds"])
+            if not 0 < low <= high:
+                raise ValueError("shot_seconds is the shortest and the longest shot")
+            meta.shot_seconds = (low, high)
+        files.write_text(slug, layout.PROJECT, meta.text(), files.step_id("person"), "person")
+    except (ValueError, TypeError) as error:
+        raise _refused(error) from error
+    return views.start(slug)
+
+
+@router.post("/{slug}/label")
+def label(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    _guarded(slug)
+    try:
+        views.label(slug, str(body.get("path") or ""), str(body.get("kind") or ""), str(body.get("name") or ""))
+    except (LookupError, ValueError, layout.OutsideProject) as error:
+        raise _refused(error) from error
+    return views.start(slug)
+
+
+@router.post("/{slug}/frames")
+def frames(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """A video dropped into inbox/, as its sharp frames beside it."""
+    _guarded(slug)
+    try:
+        return {"frames": views.frames(slug, str(body.get("path") or ""))}
+    except (ValueError, layout.OutsideProject) as error:
+        raise _refused(error) from error
+
+
+@router.post("/{slug}/prepare")
+def prepare(slug: str) -> dict[str, Any]:
+    _guarded(slug)
+    try:
+        return views.prepare(slug)
+    except (LookupError, ValueError, OSError) as error:
+        raise _refused(error) from error
+
+
+@router.get("/{slug}/ready")
+def ready(slug: str) -> dict[str, Any]:
+    _guarded(slug)
+    return views.ready(slug)
+
+
+@router.get("/{slug}/timeline")
+def timeline(slug: str, chapter: str = "") -> dict[str, Any]:
+    _guarded(slug)
+    return views.timeline(slug, chapter)
+
+
+@router.post("/{slug}/note")
+def note(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`{path, at, box, text}`: an Off here note on a clip, its frame attached, into the project's chat."""
+    _guarded(slug)
+    box = [float(v) for v in body["box"]] if body.get("box") else None
+    try:
+        return views.note(
+            slug, str(body.get("path") or ""), float(body.get("at") or 0.0), box, str(body.get("text") or "")
+        )
+    except (LookupError, ValueError, layout.OutsideProject) as error:
+        raise _refused(error) from error
