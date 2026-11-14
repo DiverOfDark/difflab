@@ -415,6 +415,9 @@ def states(plan_: Plan) -> None:
     project = plan_.loaded.project
     done: dict[str, str] = {}
     prints: dict[str, str] = {}
+    # With one stop a flagged picture is the person's to judge on the readiness view and is used as it is meanwhile,
+    # so what is made from it is current; with every stop it holds what reads it until approved.
+    unusable = (STALE, MISSING, FAILED) if project.meta.stops == "run" else (STALE, MISSING, FLAGGED, FAILED)
 
     def state_of(path: str, seen: tuple[str, ...] = ()) -> str:
         if path in done:
@@ -437,7 +440,7 @@ def states(plan_: Plan) -> None:
             found = str(record.get("state") or MADE)
         if found not in (GIVEN, QUEUED, RUNNING) and found != MISSING:
             for read in target.reads:
-                if read and read not in seen and state_of(read, (*seen, path)) in (STALE, MISSING, FLAGGED, FAILED):
+                if read and read not in seen and state_of(read, (*seen, path)) in unusable:
                     found = STALE
                     break
         done[path] = found
