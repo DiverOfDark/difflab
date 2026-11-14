@@ -371,13 +371,21 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
 
 
 # --- state -----------------------------------------------------------------------------------------
-def fingerprint(target: Target, plan_: Plan) -> str:
-    """A hash of what the target would be made from: every file by its bytes, every other target by its recorded key."""
+def fingerprint(target: Target, plan_: Plan, memo: dict[str, str] | None = None) -> str:
+    """A hash of what the target would be made from: every file by its bytes, every other target by its own
+    fingerprint. Not by its key: a chained clip is queued before the clip it continues has one, and a key taken
+    then would never match again."""
     project = plan_.loaded.project
+    memo = {} if memo is None else memo
+    if target.path in memo:
+        return memo[target.path]
 
     def value(item: Any) -> Any:
         if isinstance(item, From) and item.target == target.path:
             return {"own": item.output}
+        if isinstance(item, From) and item.target in plan_.targets:
+            upstream = fingerprint(plan_.targets[item.target], plan_, memo)
+            return {"made": upstream, "output": item.output, "step": item.step}
         if isinstance(item, From):
             made = project.records.get(item.target) or {}
             return {"made": made.get("key") or f"unmade:{item.target}", "output": item.output, "step": item.step}
@@ -398,13 +406,15 @@ def fingerprint(target: Target, plan_: Plan) -> str:
         return {**job.inputs, "prompt": target.compiled} if job.tool == "render_shot" else job.inputs
 
     shape = [[job.tool, value(inputs(job)), job.settings] for job in target.jobs]
-    return hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()[:20]
+    memo[target.path] = hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()[:20]
+    return memo[target.path]
 
 
 def states(plan_: Plan) -> None:
     """Each target's state, a target read by another first: a stale, missing or flagged input makes it stale."""
     project = plan_.loaded.project
     done: dict[str, str] = {}
+    prints: dict[str, str] = {}
 
     def state_of(path: str, seen: tuple[str, ...] = ()) -> str:
         if path in done:
@@ -414,7 +424,7 @@ def states(plan_: Plan) -> None:
         exists = project.file(path).is_file()
         if target is None:
             return GIVEN if exists else MISSING
-        target.fingerprint = fingerprint(target, plan_)
+        target.fingerprint = fingerprint(target, plan_, prints)
         if record.get("state") in (QUEUED, RUNNING):
             found = str(record["state"])
         elif exists and (not record or record.get("sha") != files.sha(project.file(path))):
