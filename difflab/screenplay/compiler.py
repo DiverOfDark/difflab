@@ -23,10 +23,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from difflab import store
-from difflab.core.settings import Continuity
 from difflab.models.ltx25 import config as ltx_config
 from difflab.models.minimax_h3 import caption
 from difflab.screenplay import config, looks, words
+from difflab.screenplay.rows import Rows, member_card, rows_of
 
 PLACEHOLDER = re.compile(r"\{(?!say\})([a-z_]+)\}")  # {say} marks where a dialogue line goes
 LIVING = ("person", "animal")
@@ -784,9 +784,13 @@ def voice_of(member: store.Member) -> str:
 
 
 def card_of(member: store.Member) -> Card:
+    return drawn_card(member_card(member))
+
+
+def drawn_card(member: dict[str, Any]) -> Card:
     """Words written over the traits stand in for all of them, as one trait: a card of traits alone keys as before."""
-    identity = member.identity
-    said = " ".join(member.appearance.split()) if member.kind != "style" else ""
+    identity = member["identity"]
+    said = " ".join(member["appearance"].split()) if member["kind"] != "style" else ""
     traits = (
         (Trait("appearance", said, said, "appearance"),)
         if said
@@ -795,10 +799,10 @@ def card_of(member: store.Member) -> Card:
         )
     )
     return Card(
-        member.slug,
-        member.kind,
-        member.noun,
-        member.possessive,
+        member["id"],
+        member["kind"],
+        member["noun"],
+        member["possessive"],
         traits,
         tuple(str(light) for light in identity.get("lights", [])),
         bool(identity.get("photographed", True)),
@@ -956,12 +960,16 @@ def states_of(resolved: looks.Resolved, shot_id: int) -> dict[str, Now]:
 
 
 def pictures_of(connection: sqlite3.Connection, production: store.Production) -> dict[str, str]:
+    return pictures_from(rows_of(connection, production))
+
+
+def pictures_from(rows: Rows, resolved: looks.Resolved | None = None) -> dict[str, str]:
     """Each reference's file by the name the compiler gives it, for the clip job to be handed."""
-    members = store.members_of(connection, production.id)
-    references = pictured(store.refs_of_production(connection, production.id))
+    members = rows.cast
+    references = pictured(rows.cast_references)
     slugs = {member.id: member.slug for member in members}
     owners = {member.id: member for member in members}
-    resolved = looks.resolve(connection, production)
+    resolved = looks.resolve_rows(rows) if resolved is None else resolved
     worn = {
         look_key(look): str(look.casting.artifact)
         for look in resolved.looks.values()
@@ -977,23 +985,26 @@ def pictures_of(connection: sqlite3.Connection, production: store.Production) ->
 
 
 def take_of(connection: sqlite3.Connection, production: store.Production, chapter: store.Chapter) -> Take:
-    """The production's plan for one chapter, as the compiler and the writer read it."""
-    members = store.members_of(connection, production.id)
-    references = store.refs_of_production(connection, production.id)
+    return take_from(rows_of(connection, production), chapter)
+
+
+def take_from(rows: Rows, chapter: store.Chapter, resolved: looks.Resolved | None = None) -> Take:
+    """The film's plan for one chapter, as the compiler and the writer read it."""
+    production = rows.production
+    members = rows.cast
+    references = rows.cast_references
     manifest = production.manifest
     planned = {**manifest, **manifest.get("chapter_plans", {}).get(str(chapter.id), {})}
-    shots = store.shots_of(connection, chapter.id)
+    shots = rows.shots_of(chapter.id)
     engine = str(manifest.get("engine") or "")
     # LTX-2.5 carries nothing across a join: each shot opens on the one before's last frame alone.
     tail = bool(manifest.get("tail", True)) and engine != ltx_config.ENGINE
-    from difflab.screenplay import settings  # here: it imports the tools, which import this module
-
-    continuity, _ = settings.effective("handoff", production.id)
+    continuity = rows.continuity
     canvas = manifest.get("canvas") or {}
-    keyframes = [store.keyframe_of(connection, shot.id) for shot in shots]
+    keyframes = [rows.keyframes[shot.id] for shot in shots]
     tails, landed = joins(keyframes, shots, tail)
     first = keyframes[0].provided if keyframes else None
-    resolved = looks.resolve(connection, production)
+    resolved = looks.resolve_rows(rows) if resolved is None else resolved
     chunks = [
         dataclasses.replace(chunk_of(shot.plan), seconds=shot.seconds, states=states_of(resolved, shot.id))
         for shot in shots
@@ -1019,28 +1030,45 @@ def take_of(connection: sqlite3.Connection, production: store.Production, chapte
         chunks=tuple(chunks),
         story=tuple((str(event), int(clip)) for event, clip in planned.get("story", [])),
         tails=tails,
-        latent=isinstance(continuity, Continuity) and continuity.latent_carry and engine != ltx_config.ENGINE,
+        latent=continuity.latent_carry and engine != ltx_config.ENGINE,
         lands=landed,
         unframed=tuple(keyframe.source == store.REFS for keyframe in keyframes),
         scenes=scenes(keyframes, shots),
         scene_rows=(int(canvas.get("width", 0)) // 32) * (int(canvas.get("height", 0)) // 32),
         voices={member.slug: said for member in members if (said := voice_of(member))},
-        look=look_of(connection, production.id),
+        look=look_from(rows),
         engine=engine,
-        ltx=_ltx_version(production.id) if engine == ltx_config.ENGINE else ltx_config.V25,
+        ltx=(rows.ltx_version or ltx_config.V25) if engine == ltx_config.ENGINE else ltx_config.V25,
     )
-
-
-def _ltx_version(production_id: int) -> str:
-    from difflab.models.ltx25.settings import LtxSettings
-    from difflab.screenplay import settings  # here: it imports the tools, which import this module
-
-    chosen, _ = settings.effective("render_ltx", production_id)
-    assert isinstance(chosen, LtxSettings)
-    return chosen.version()
 
 
 def look_of(connection: sqlite3.Connection, production_id: int) -> str:
     """What the style members say of the film's look, one after another."""
     styles = [m for m in store.members_of(connection, production_id, style=True) if m.kind == "style"]
     return "; ".join(said.rstrip(".") for m in styles if (said := " ".join(m.appearance.split())))
+
+
+def look_from(rows: Rows) -> str:
+    return "; ".join(said.rstrip(".") for m in rows.styles if (said := " ".join(m.appearance.split())))
+
+
+def card_from(data: dict[str, Any]) -> Card:
+    """A card as a job's inputs carry it, `dataclasses.asdict` gone through JSON."""
+    return Card(
+        str(data["id"]), str(data["kind"]), str(data["noun"]), str(data["possessive"]),
+        tuple(Trait(str(t["part"]), str(t["phrase"]), str(t["short"]), str(t["name"])) for t in data["traits"]),
+        tuple(str(light) for light in data.get("lights", ())), bool(data.get("photographed", True)),
+    )  # fmt: skip
+
+
+def judged_cast(members: list[store.Member], cast: list[str], kind: str) -> dict[str, Any]:
+    """What a judge job reads of its cast, carried in its inputs so the job needs no rows."""
+    # A shot's place is in its arrangement, not rated as a member: asked for its likeness the judge left it
+    # out of its answer twice running and the verdict failed (2026-10-04). A drawn place's own picture is the place.
+    framed = kind in ("clip", "keyframe")
+    chosen = [m for m in members if m.slug in cast and not (framed and m.kind == "environment")]
+    return {
+        "cards": [dataclasses.asdict(card_of(m)) for m in chosen],
+        "allowed": {m.slug: m.allowed for m in chosen if m.allowed.strip()},
+        "appearance": {m.slug: m.appearance for m in chosen if m.appearance.strip()},
+    }

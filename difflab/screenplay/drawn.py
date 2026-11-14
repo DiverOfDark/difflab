@@ -15,6 +15,7 @@ from difflab.core.keys import Key, key
 from difflab.core.settings import EditSettings, JudgeSettings
 from difflab.screenplay import config as knobs
 from difflab.screenplay import settings, words
+from difflab.screenplay.rows import member_card
 
 SCOPE = "references:{production}"
 ASPECT = {"person": 2 / 3, "animal": 1.0, "object": 1.0}  # a whole standing figure; a bird or a dish
@@ -43,14 +44,19 @@ def size_for(kind: str, manifest: dict[str, Any]) -> list[int]:
 
 
 def wanted(member: store.Member, editor: EditSettings, size: list[int]) -> Key:
+    return wanted_card(member_card(member), editor, size)
+
+
+def wanted_card(card: dict[str, Any], editor: EditSettings, size: list[int]) -> Key:
     """The words it is drawn from, the editor's settings with its seed, and its size: an edit to the
     member moves it, and so does a regenerate."""
-    look = {k: member.identity.get(k, []) for k in ("traits", "lights")}
-    if member.appearance.strip():  # only when set, so a member drawn from its traits keeps its key
-        look["appearance"] = " ".join(member.appearance.split())
+    identity, appearance = card["identity"], str(card["appearance"])
+    look = {k: identity.get(k, []) for k in ("traits", "lights")}
+    if appearance.strip():  # only when set, so a member drawn from its traits keeps its key
+        look["appearance"] = " ".join(appearance.split())
     return key(
-        "draw_reference", 1, kind=member.kind, noun=member.noun, look=look, settings=editor, size=list(size),
-        words=[words.COMPOSE_REFERENCE_INSTRUCTION[member.kind], words.COMPOSE_REFERENCE_LOOK],
+        "draw_reference", 1, kind=card["kind"], noun=card["noun"], look=look, settings=editor, size=list(size),
+        words=[words.COMPOSE_REFERENCE_INSTRUCTION[card["kind"]], words.COMPOSE_REFERENCE_LOOK],
     )  # fmt: skip
 
 

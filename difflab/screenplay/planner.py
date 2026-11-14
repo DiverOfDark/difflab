@@ -22,6 +22,7 @@ from difflab.models.minimax_h3.settings import VideoSettings
 from difflab.screenplay import assembling, compiler, looks, settings, words
 from difflab.screenplay import config as knobs
 from difflab.screenplay import production as productions
+from difflab.screenplay.rows import Rows, rows_of
 
 _LAST_FRAME = words.SENTENCES["last_frame"].split(":")[0]
 _TAIL_AUDIO = "<Audio 1>"
@@ -230,6 +231,8 @@ def _queue_chapter(connection: Any, chapter_id: int, asked_by: str, keyframes_on
         tails[shot.position] and compiler.latent(take, shot.position) and not shot.plan.get("source") for shot in shots
     ]
     resolved = looks.resolve(connection, production)
+    members = store.members_of(connection, production.id)
+    cards = {m.slug: dataclasses.asdict(compiler.card_of(m)) for m in members}
     # Every composed keyframe before any clip: the shot before one ends on it, and the editor is
     # loaded once rather than between clips.
     openings: list[Any] = []
@@ -251,6 +254,7 @@ def _queue_chapter(connection: Any, chapter_id: int, asked_by: str, keyframes_on
                     "production": production.id,
                     "shot": shot.id,
                     "arrangement": arrangement,
+                    "cards": cards,
                     **(under := base(connection, production, arrangement, where, set(forms)) or {}),
                     "pictures": (handed := pictures(connection, production, arrangement, under.get("keep"), worn,
                                                     set(forms))),
@@ -273,7 +277,7 @@ def _queue_chapter(connection: Any, chapter_id: int, asked_by: str, keyframes_on
                     {"production": production.id, "kind": "keyframe", "path": _output(composed.id, "frame"),
                      "purpose": f"the shot's first frame, as the arrangement says, before its action starts "
                                 f"({shot.action})",
-                     "arrangement": arrangement, "cast": cast,
+                     "arrangement": arrangement, "cast": cast, **compiler.judged_cast(members, cast, "keyframe"),
                      "pictures": pictures(connection, production, arrangement, worn=worn, formed=set(forms)),
                      "looks": before, **({"forms": forms} if forms else {})},
                     f"shot {shot.position + 1}: judge the keyframe", keyframe.id,
@@ -364,6 +368,7 @@ def _queue_chapter(connection: Any, chapter_id: int, asked_by: str, keyframes_on
                 {"production": production.id, "kind": "clip", "path": _output(job.id, "chunk"),
                  "prompt": _output(job.id, "prompt"),
                  "purpose": shot.action, "arrangement": str(shot.plan.get("closing", "")), "cast": cast,
+                 **compiler.judged_cast(members, cast, "clip"),
                  "pictures": pictures(connection, production, " ".join(f"{{{m}}}" for m in cast),
                                       worn=_worn(resolved, shot, end=True),
                                       formed=set(ended := _forms(resolved, shot, end=True))),
@@ -401,26 +406,32 @@ def base(
     where: str | None = None,
     formed: set[str] | None = None,
 ) -> dict[str, Any] | None:
+    return base_from(rows_of(connection, production), arrangement, where, formed)
+
+
+def base_from(
+    rows: Rows, arrangement: str, where: str | None = None, formed: set[str] | None = None
+) -> dict[str, Any] | None:
     """What a composed keyframe is made over. The place's reference - cut from a photo, or drawn from
     its words - or the chapter's opening frame, kept as a room the arrangement's members are put into;
     with neither, the photo of the first person or animal the arrangement names, kept as that member
     and everything around it replaced. `box` is where it is in that photo. `where` is the place the
     shot happens in: a place no photo shows is never drawn over the opening room. A member `formed` into
     something else is never kept: its photo shows what it was."""
-    members = store.members_of(connection, production.id)
+    production = rows.production
+    members = rows.cast
     slugs = {m.id: m.slug for m in members}
     places = {m.id for m in members if m.kind == "environment" and where in (None, m.slug)}
     unseen = any(not m.identity.get("photographed", True) for m in members if m.id in places)
-    references = [r for r in store.refs_of_production(connection, production.id) if r.member_id in slugs]
+    references = [r for r in rows.cast_references if r.member_id in slugs]
     for reference in references:
         if reference.role == "environment" and reference.member_id in places and reference.artifact:
             return {"base": reference.artifact, "box": None, "keep": None}
     for reference in references:
         if reference.generated and reference.member_id in places and reference.artifact:
             return {"base": reference.artifact, "box": None, "keep": None}
-    chapters = store.chapters_of(connection, production.id)
-    shots = store.shots_of(connection, chapters[0].id) if chapters else []
-    first = store.keyframe_of(connection, shots[0].id) if shots else None
+    shots = rows.shots_of(rows.chapters[0].id) if rows.chapters else []
+    first = rows.keyframes[shots[0].id] if shots else None
     if not unseen and first is not None and first.source == store.PROVIDED and first.provided:
         return {"base": first.provided, "box": None, "keep": None}
     photos = [str(p) for p in production.manifest.get("photos", [])]
@@ -447,10 +458,20 @@ def pictures(
     worn: dict[str, str] | None = None,
     formed: set[str] | None = None,
 ) -> dict[str, str]:
+    return pictures_from(rows_of(connection, production), arrangement, keep, worn, formed)
+
+
+def pictures_from(
+    rows: Rows,
+    arrangement: str,
+    keep: str | None = None,
+    worn: dict[str, str] | None = None,
+    formed: set[str] | None = None,
+) -> dict[str, str]:
     """Each person and animal the arrangement names, by id, as the picture the editor and the judge get; one
     `formed` into something else only by its look's picture, since its own photos show what it was."""
     # A look's picture was drawn with the base face handed over, so it carries the face: one picture a member.
-    members = {m.slug: m for m in store.members_of(connection, production.id)}
+    members = {m.slug: m for m in rows.cast}
     out: dict[str, str] = {}
     for slug in dict.fromkeys(re.findall(r"\{([a-z_]+)\}", arrangement)):
         member = members.get(slug)
@@ -461,7 +482,7 @@ def pictures(
             continue
         if formed and slug in formed:
             continue
-        own = [r for r in store.refs_of(connection, member.id) if r.artifact]
+        own = [r for r in rows.refs_of(member.id) if r.artifact]
         own.sort(key=lambda r: (r.role not in ("body", "view"), r.generated, r.role == "face", -r.quality))
         if own:
             out[slug] = str(member.picture(own[0]))
@@ -469,10 +490,13 @@ def pictures(
 
 
 def styled(connection: Any, production: store.Production, handed: int) -> dict[str, str]:
+    return styled_from(rows_of(connection, production), handed)
+
+
+def styled_from(rows: Rows, handed: int) -> dict[str, str]:
     """The style's words for a composed keyframe, and its first picture while the editor has room for one."""
-    out = {"look": look} if (look := compiler.look_of(connection, production.id)) else {}
-    styles = [m for m in store.members_of(connection, production.id, style=True) if m.kind == "style"]
-    found = next((r.artifact for m in styles for r in store.refs_of(connection, m.id) if r.artifact), None)
+    out = {"look": look} if (look := compiler.look_from(rows)) else {}
+    found = next((r.artifact for m in rows.styles for r in rows.refs_of(m.id) if r.artifact), None)
     return {**out, "style": found} if found and handed < PICTURES else out
 
 
@@ -512,10 +536,12 @@ def _worn(resolved: looks.Resolved, shot: store.Shot, end: bool) -> dict[str, st
 def _opening(
     connection: Any, production: store.Production, shots: list[store.Shot], position: int
 ) -> tuple[str, str | None]:
+    rows = rows_of(connection, production)
+    return opening_in(compiler.take_from(rows, rows.chapter(shots[position].chapter_id)), position)
+
+
+def opening_in(take: compiler.Take, position: int) -> tuple[str, str | None]:
     """What a shot opens on, in words, as its prompt says it, and the place it happens in."""
-    chapter = store.chapter(connection, shots[position].chapter_id)
-    assert chapter is not None
-    take = compiler.take_of(connection, production, chapter)
     chunk = take.chunks[position]
     where = next((m for m in chunk.cast if take.cards[m].kind == "environment"), None)
     return compiler.opening(take, position), where

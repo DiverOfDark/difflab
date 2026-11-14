@@ -585,9 +585,11 @@ def _sidecars(video: Path, cues: list[master.Cue]) -> tuple[str, str]:
 
 
 def run_compose_keyframe(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id = int(inputs["production"])
-    with store.connect() as connection:
-        cards = {m.slug: compiler.card_of(m) for m in store.members_of(connection, production_id)}
+    if inputs.get("cards") is not None:
+        cards = {str(slug): compiler.card_from(card) for slug, card in inputs["cards"].items()}
+    else:  # queued before the cards rode in the inputs
+        with store.connect() as connection:
+            cards = {m.slug: compiler.card_of(m) for m in store.members_of(connection, int(inputs["production"]))}
     cards |= {slug: compiler.formed(cards[slug], form) for slug, form in _forms(inputs).items() if slug in cards}
     chosen = EditSettings(**settings).with_(seed=int(inputs["seed"]))
     size = (int(inputs["size"][0]), int(inputs["size"][1])) if inputs.get("size") else None
@@ -735,6 +737,8 @@ def run_extend_photo(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[s
 
 
 def run_draw_reference(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    if inputs.get("card") is not None:
+        return _draw_card(dict(inputs["card"]), inputs, settings)
     with store.connect() as connection:
         member = store.member(connection, int(inputs["member"]))
     if member is None:
@@ -751,6 +755,22 @@ def run_draw_reference(inputs: dict[str, Any], settings: dict[str, Any]) -> dict
         return Skipped({"frame": store.relative(target), "key": str(made)})
     fixes = [str(fix) for fix in inputs.get("fixes") or []]
     frame = draw_reference.draw(compiler.card_of(member), chosen, (size[0], size[1]), fixes)
+    frame.pil().save(target)
+    record.artifact_made(target, store.IMAGE, chosen.seed, key=str(made))
+    return {"frame": store.relative(target), "key": str(made)}
+
+
+def _draw_card(card: dict[str, Any], inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """A member drawn from the card its job carries; the key is the one its member's row would have."""
+    chosen = EditSettings(**settings).with_(seed=int(inputs["seed"]))
+    size = [int(v) for v in inputs["size"]]
+    made = drawn.wanted_card(card, chosen, size)
+    target = cache.path(made, ".png")
+    if target.is_file():
+        ui.note(f"{card['id']} already drawn as {made}")
+        return Skipped({"frame": store.relative(target), "key": str(made)})
+    fixes = [str(fix) for fix in inputs.get("fixes") or []]
+    frame = draw_reference.draw(compiler.drawn_card(card), chosen, (size[0], size[1]), fixes)
     frame.pil().save(target)
     record.artifact_made(target, store.IMAGE, chosen.seed, key=str(made))
     return {"frame": store.relative(target), "key": str(made)}
@@ -797,23 +817,21 @@ def _forms(inputs: dict[str, Any]) -> dict[str, Form]:
     return {str(slug): Form(str(f["noun"]), str(f["kind"]), str(f["look"])) for slug, f in given.items()}
 
 
+def _judged_cast(inputs: dict[str, Any], cast: list[str], kind: str) -> dict[str, Any]:
+    """A judge job queued before its cast rode in its inputs."""
+    with store.connect() as connection:
+        return compiler.judged_cast(store.members_of(connection, int(inputs["production"])), cast, kind)
+
+
 def run_judge(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     chosen = JudgeSettings(**settings)
-    production_id, kind = int(inputs["production"]), str(inputs["kind"])
+    kind = str(inputs["kind"])
     cast = [str(m) for m in inputs.get("cast", [])]
-    # A shot's place is in its arrangement, not rated as a member: asked for its likeness the judge left it
-    # out of its answer twice running and the verdict failed (2026-10-04). A drawn place's own
-    # picture is the place.
-    framed = kind in ("clip", "keyframe")
-    with store.connect() as connection:
-        rows = [
-            m for m in store.members_of(connection, production_id)
-            if m.slug in cast and not (framed and m.kind == "environment")
-        ]  # fmt: skip
+    given = inputs if inputs.get("cards") is not None else _judged_cast(inputs, cast, kind)
     forms = _forms(inputs)
-    cards = [compiler.formed(compiler.card_of(m), forms.get(m.slug)) for m in rows]
-    allowed = {m.slug: m.allowed for m in rows if m.allowed.strip() and m.slug not in forms}
-    appearance = {m.slug: m.appearance for m in rows if m.appearance.strip() and m.slug not in forms}
+    cards = [compiler.formed(compiler.card_from(card), forms.get(str(card["id"]))) for card in given["cards"]]
+    allowed = {str(m): str(v) for m, v in (given.get("allowed") or {}).items() if m not in forms}
+    appearance = {str(m): str(v) for m, v in (given.get("appearance") or {}).items() if m not in forms}
     turned = {str(slug): str(form["was"]) for slug, form in (inputs.get("forms") or {}).items() if form.get("was")}
     if kind == "clip":
         frames = judge.sampled(media.clip_from_video(_path(inputs["path"]), with_audio=False))
@@ -847,7 +865,7 @@ def run_judge(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any
     if kind != "clip" or passed or not prompt or "subject_definitions:" not in prompt:
         return out
     with store.connect() as connection:
-        if not made.retrying(connection, production_id):
+        if not made.retrying(connection, int(inputs["production"])):
             return out
     # Here and not in its own job: the VLM is loaded for the verdict, and the retake waits on both.
     try:
