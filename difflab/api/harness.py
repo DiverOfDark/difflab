@@ -214,6 +214,8 @@ def _run_project(
             return
         if name in ("make_picture", "make_clip"):
             spec = {"kind": "saved", "save_to": str(given.pop("save_to", "") or "")}
+            project_tools.refuse_save(slug, spec["save_to"])
+            given["photos"] = project_tools.photos_of(slug, [str(p) for p in given.get("photos") or []])
             text, _ = _read(asyncio.run(mcp._call(name, given, "", _staying)))
             _follow(message, str(json.loads(text)["run_id"]), float("inf"), said=text, project={"slug": slug, **spec})
             return

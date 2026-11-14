@@ -545,6 +545,9 @@ Rules:
 - One make for many targets. Never make what did not change. Never render a clip to look at it.
 - Clips wait for the person's Run. When make answers that a stop is closed, say what it waits for and stop.
 - Change only what a problem, a verdict or the person names. Every write is a diff the person can undo.
+- A question is answered from status and the files, and changes nothing.
+- Whether the story contradicts a member's picture is a question for check, run on the members: never judge it
+  from the words alone.
 - A story is rewritten in its plot file, never beside it: say what changed and what is still open.
 - You cannot hear: dialogue is checked by its transcript, and you see clips as a frame or two a second.
 - Answer in a few sentences, naming the files you changed."""
