@@ -543,7 +543,8 @@ Rules:
 - Before editing a kind of file for the first time in a chat, call guide for it.
 - Never invent an id: tree or find first. Members are {id} in beats, openings and closings.
 - One make for many targets. Never make what did not change. Never render a clip to look at it.
-- Clips wait for the person's Run. When make answers that a stop is closed, say what it waits for and stop.
+- Clips wait for the person: the first render asks them to allow it, with its cost. When make answers that a stop
+  is closed, say what it waits for and stop; never say anything was queued unless make queued it.
 - Change only what a problem, a verdict or the person names. Every write is a diff the person can undo.
 - A question is answered from status and the files, and changes nothing.
 - Whether the story contradicts a member's picture is a question for check, run on the members: never judge it
