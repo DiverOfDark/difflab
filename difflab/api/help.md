@@ -4,9 +4,10 @@ Pictures, clips and whole films on one GPU, and where each part lives.
 difflab makes pictures and video clips with audio from photos and words, and builds films shot by shot.
 Everything renders on one card behind one queue: a job waits its turn, and nothing is refused for being busy.
 
-The page has six tabs:
+The page has seven tabs:
 - **Take**: one-off jobs from a form. A picture, one clip, or an upscale of a finished clip.
 - **Production**: films. A story and photos go in; five stages (Ingest, Bible, Shots, Render, Assemble) bring them out as a film.
+- **Projects**: films kept as folders of text files and media, each file readable and checked on its own.
 - **Chat**: talk to the VLM, which makes pictures and clips, finds references on the web and works on productions.
 - **Gallery**: every finished picture and video.
 - **Runs**: every job, queued, live or ended. A live render shows a preview after each sampling step.
@@ -112,6 +113,29 @@ Over MCP:
 2. Optionally `draft_story` to turn an idea into a story; its text is in the run's result.
 3. `start_production` with `title`, `story`, `references`, `target_seconds`, optional `shortest`/`longest`, and `plan: true`.
 4. `run` on the returned run ids, then `production` to see each stage and what needs review.
+
+# Work in a project
+What a project is, where its files are, and how to read what is wrong with them.
+
+A project is a folder, `output/projects/<name>/`. Everything decided about the film is a text file in it, and everything
+rendered sits beside the text it was made from:
+- `project.md`: title, engine (`minimax-h3` or `ltx-2.5`), aspect, target length, shortest and longest shot, settings.
+- `plot/01-<name>.plot.md`: one chapter's story. Chapters play in the order their files sort.
+- `characters/<id>/`, `locations/<id>/`, `props/<id>/`, `style/<id>/`: a member each, with one `<id>.character.md`
+  (or `.location.md`, `.prop.md`, `.style.md`) holding its noun and traits, its reference pictures named by role
+  (`face.png`, `body.png`, `view.png`, `object.png`, `environment.png`), its photographs in `photos/`, its looks in `looks/`.
+- `shots/<chapter>/010.shot.md`: one shot's plan, numbered by tens. Beside it `010.prompt.md`, the caption compiled from it,
+  and the keyframe, clip and review as they are made.
+
+In the page:
+1. **Projects** → type a title → **New project**.
+2. The tree on the left is the folder. A shot's files fold into one row with three dots: keyframe, prompt, clip.
+   A red number is how many problems a file or folder has.
+3. Click a file to read it. Lines with a problem are marked, and the problems are listed under the text with their line.
+
+A shot's caption is compiled from its plan every time the folder changes; a `## Prompt` section written by hand is used
+as the caption instead. The checks are the planner's own: timing, carries, one main beat, closings, crowd, camera, the
+writer's rules on each beat and the caption's labels and length.
 
 # Redo a video with one change
 Re-create a video shot by shot with one difference applied.
