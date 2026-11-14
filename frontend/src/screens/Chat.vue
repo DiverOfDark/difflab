@@ -10,7 +10,9 @@ import {
   chatAllow,
   chatCompact,
   chatRewind,
+  chatSendQueued,
   chatStop,
+  chatUnqueue,
   deleteChat,
   listChats,
   outputUrl,
@@ -25,6 +27,7 @@ import {
   type Chat,
   type ChatMessage,
   type ChatSummary,
+  type QueuedMessage,
 } from '../api'
 import RunProgress from '../components/RunProgress.vue'
 import { state } from '../store'
@@ -64,7 +67,7 @@ const summarisedUpTo = computed(() =>
   Math.max(0, ...(chat.value?.messages.filter((m) => m.id <= (chat.value?.summary_through ?? 0)).map((m) => m.id) ?? [])),
 )
 const thousands = (n: number) => `${Math.round(n / 1000)}k`
-const canSend = computed(() => !!chat.value && !pending.value && !busy.value && !uploading.value && (!!text.value.trim() || attached.value.length > 0))
+const canSend = computed(() => !!chat.value && !busy.value && !uploading.value && (!!text.value.trim() || attached.value.length > 0))
 
 // Absolute is an upload or a fetched picture, under assets/; relative is a render's, under output/.
 const fileUrl = (path: string) => (path.startsWith('/') ? `/uploads/${path.split('/').pop()}` : outputUrl(path))
@@ -91,12 +94,14 @@ async function loadList() {
 
 function show(found: Chat) {
   const near = !thread.value || thread.value.scrollHeight - thread.value.scrollTop - thread.value.clientHeight < 120
-  const grew = (found.messages.length !== chat.value?.messages.length || found.messages.at(-1)?.text !== chat.value?.messages.at(-1)?.text)
+  const grew = (found.messages.length !== chat.value?.messages.length || found.messages.at(-1)?.text !== chat.value?.messages.at(-1)?.text || found.queued.length !== chat.value?.queued.length)
   const added = found.id !== chat.value?.id || found.messages.length !== chat.value?.messages.length
   chat.value = found
   if (near && grew) nextTick(() => thread.value?.scrollTo({ top: thread.value.scrollHeight }))
   clearTimeout(timer)
+  // A reply reads as done a moment before its queued messages are said, so the page keeps asking while any wait.
   if (pending.value) timer = setTimeout(poll, POLL_MS)
+  else if (found.queued.length) timer = setTimeout(poll, POLL_MS * 3)
   if (added || !pending.value) loadList()
 }
 
@@ -256,7 +261,7 @@ async function dropped(event: DragEvent) {
 async function send() {
   if (!canSend.value || !chat.value) return
   const id = chat.value.id
-  const found = await act(() => sayInChat(id, text.value, attached.value.map((a) => a.path)))
+  const found = await act(() => sayInChat(id, text.value, attached.value.map((a) => a.path), pending.value))
   if (found) {
     text.value = ''
     attached.value = []
@@ -277,6 +282,26 @@ async function stop() {
   const id = chat.value.id
   const found = await act(() => chatStop(id))
   if (found) show(found)
+}
+
+async function sendQueued() {
+  if (!chat.value) return
+  const id = chat.value.id
+  const found = await act(() => chatSendQueued(id))
+  if (found) show(found)
+}
+
+/** `edit` puts its words and attachments back in the box. */
+async function unqueue(queued: QueuedMessage, edit = false) {
+  if (!chat.value) return
+  const id = chat.value.id
+  const found = await act(() => chatUnqueue(id, queued.id))
+  if (!found) return
+  show(found)
+  if (!edit) return
+  text.value = queued.text
+  attached.value = queued.media.map((path) => ({ path, name: nameOf(path), url: fileUrl(path), bytes: 0 }))
+  nextTick(() => box.value?.focus())
 }
 
 async function again() {
@@ -466,6 +491,22 @@ function waiting(message: ChatMessage): string {
           <div class="words muted">{{ chat.summary }}</div>
         </details>
         </template>
+        <article v-for="queued in chat.queued" :key="`q${queued.id}`" class="message user queued">
+          <div v-if="queued.media.length" class="media">
+            <template v-for="path in queued.media" :key="path">
+              <video v-if="VIDEO.test(path)" :src="fileUrl(path)" controls preload="metadata" />
+              <audio v-else-if="SOUND.test(path)" :src="fileUrl(path)" controls />
+              <img v-else :src="thumbUrl(path)" :alt="nameOf(path)" loading="lazy" />
+            </template>
+          </div>
+          <div v-if="queued.text" class="words">{{ queued.text }}</div>
+          <p class="status mono muted">{{ pending ? 'queued · sent when the reply is over' : 'queued' }}</p>
+          <div class="actions">
+            <button v-if="!pending && queued === chat.queued[0]" class="quiet" :disabled="busy" title="send every queued message now" @click="sendQueued">send now</button>
+            <button class="quiet" :disabled="busy" title="take it back into the box" @click="unqueue(queued, true)">edit</button>
+            <button class="quiet" :disabled="busy" title="drop it" @click="unqueue(queued)">×</button>
+          </div>
+        </article>
       </div>
 
       <p v-if="failure" class="band error">{{ failure }}</p>
@@ -483,7 +524,7 @@ function waiting(message: ChatMessage): string {
           <input ref="picker" type="file" multiple accept="image/*,video/*,audio/*" hidden @change="picked" />
           <textarea ref="box" v-model="text" :rows="TOUCH ? 2 : 3" :placeholder="TOUCH ? 'Message' : 'Message · Enter sends, Shift+Enter for a new line'" @keydown="keyed" @paste="pasted" />
           <button v-if="pending" class="danger" @click="stop">Stop</button>
-          <button v-else class="primary" :disabled="!canSend" @click="send">Send</button>
+          <button class="primary" :disabled="!canSend" :title="pending ? 'sent when the reply and its tool calls are over' : ''" @click="send">{{ pending ? 'Queue' : 'Send' }}</button>
         </div>
       </footer>
     </section>
@@ -771,6 +812,12 @@ function waiting(message: ChatMessage): string {
   align-items: flex-end;
 }
 
+.message.queued .words {
+  opacity: 0.6;
+  border: 1px dashed var(--line);
+}
+
+
 .message.user .words {
   background: var(--bg-raised);
   border-radius: var(--radius-card);
@@ -1018,6 +1065,7 @@ function waiting(message: ChatMessage): string {
 }
 
 .message:hover .actions,
+.message.queued .actions,
 .message:last-child .actions {
   opacity: 1;
 }

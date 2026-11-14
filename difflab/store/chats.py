@@ -87,6 +87,17 @@ class Message:
         }
 
 
+@dataclass(frozen=True)
+class Queued:
+    id: int
+    text: str
+    media: list[str]
+    created_at: float
+
+    def data(self) -> dict[str, Any]:
+        return {"id": self.id, "text": self.text, "media": self.media, "created": self.created_at}
+
+
 def add_chat(connection: sqlite3.Connection, title: str = "", system: str = "") -> Chat:
     now = time.time()
     cursor = connection.execute(
@@ -174,6 +185,31 @@ def delete_after(connection: sqlite3.Connection, chat_id: int, message_id: int) 
         "UPDATE chats SET summary = '', summary_through = 0 WHERE id = ? AND summary_through >= ?",
         (chat_id, message_id),
     )
+
+
+def queue(connection: sqlite3.Connection, chat_id: int, text: str, media: list[str]) -> None:
+    connection.execute(
+        "INSERT INTO chat_queued (chat_id, text, media, created_at) VALUES (?, ?, ?, ?)",
+        (chat_id, text, json.dumps(media, ensure_ascii=False), time.time()),
+    )
+
+
+def queued(connection: sqlite3.Connection, chat_id: int) -> list[Queued]:
+    rows = connection.execute("SELECT * FROM chat_queued WHERE chat_id = ? ORDER BY id", (chat_id,))
+    return [Queued(row["id"], row["text"], list(json.loads(row["media"])), row["created_at"]) for row in rows]
+
+
+def unqueue(connection: sqlite3.Connection, chat_id: int, queued_id: int) -> None:
+    connection.execute("DELETE FROM chat_queued WHERE chat_id = ? AND id = ?", (chat_id, queued_id))
+
+
+def say_queued(connection: sqlite3.Connection, chat_id: int) -> int:
+    """Every queued message said, in the order queued; how many there were."""
+    waiting = queued(connection, chat_id)
+    for one in waiting:
+        add_message(connection, chat_id, USER, one.text, one.media)
+    connection.execute("DELETE FROM chat_queued WHERE chat_id = ?", (chat_id,))
+    return len(waiting)
 
 
 def following(connection: sqlite3.Connection) -> list[Message]:

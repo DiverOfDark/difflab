@@ -939,6 +939,14 @@ export interface ChatMessage {
   tokens: number
 }
 
+/** Said while the chat worked: it becomes a message when the reply and its tool calls are over. */
+export interface QueuedMessage {
+  id: number
+  text: string
+  media: string[]
+  created: number
+}
+
 export interface Chat extends ChatSummary {
   /** What the model has instead of every message up to `summary_through`; '' when the chat was never compacted. */
   summary: string
@@ -951,6 +959,7 @@ export interface Chat extends ChatSummary {
   system: string
   default_system: string
   messages: ChatMessage[]
+  queued: QueuedMessage[]
 }
 
 const chatUrl = (id: number, rest = '') => `/api/chats/${id}${rest}`
@@ -962,7 +971,11 @@ export const chatCompact = (id: number) => json<Chat>(chatUrl(id, '/compact'), {
 export const chatAllow = (id: number, message: number, allowed: boolean) =>
   json<Chat>(chatUrl(id, `/allow/${message}`), post({ allowed }))
 export const deleteChat = (id: number) => json<unknown>(chatUrl(id), { method: 'DELETE' })
-export const sayInChat = (id: number, text: string, media: string[]) => json<Chat>(chatUrl(id, '/messages'), post({ text, media }))
+/** With `queue`, a chat still working keeps the message until it is done. */
+export const sayInChat = (id: number, text: string, media: string[], queue = false) =>
+  json<Chat>(chatUrl(id, '/messages'), post({ text, media, queue }))
+export const chatUnqueue = (id: number, queued: number) => json<Chat>(chatUrl(id, `/queued/${queued}`), { method: 'DELETE' })
+export const chatSendQueued = (id: number) => json<Chat>(chatUrl(id, '/queued/send'), { method: 'POST' })
 export const chatAgain = (id: number) => json<Chat>(chatUrl(id, '/again'), { method: 'POST' })
 export const chatRewind = (id: number, message: number) => json<Chat>(chatUrl(id, `/rewind/${message}`), { method: 'POST' })
 export const chatStop = (id: number) => json<Chat>(chatUrl(id, '/stop'), { method: 'POST' })

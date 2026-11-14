@@ -216,7 +216,7 @@ Models are deleted one by one under **Downloads**; results in the **Gallery**.
 Over MCP: none; clearing is done in the page.
 
 # Have the chat make pictures, clips and changes
-Ask in the Chat tab in plain words, and the model does the work with difflab's own tools.
+Ask in the Chat tab in plain words, and the model does the work with difflab's own tools. Queue a message while it is working.
 
 In the page:
 1. Open **Chat**, then **New chat**. To work on a film, name it in your message, by its title or its number.
@@ -231,13 +231,18 @@ In the page:
 4. Rendering a production's chapters, rerolling a shot, finishing, cancelling a run and deleting wait for you:
    **Allow** or **Decline**. Sending a new message instead declines it.
 5. **Stop** cancels the reply and any render the chat queued; a run the chat was only following goes on.
-6. **context** under the title is how full the model's memory of the chat is. Past the mark, the next reply first
+6. While the model works, write the next message and press **Queue** (or Enter): it waits under the thread, dashed,
+   and is sent by itself once the reply and its tool calls are over. Several queued messages go together, in order,
+   and get one reply. **edit** takes one back into the box and **×** drops it. They survive closing the page. A reply
+   you stopped, or one that failed, leaves them waiting: **send now** sends them, and so does sending a new message,
+   which goes after them. A call waiting for **Allow** holds them until you answer it.
+7. **context** under the title is how full the model's memory of the chat is. Past the mark, the next reply first
    summarises the chat, keeping your newest two messages and what followed them as they were; **compact** asks for
    that now, for example before changing subject. Older messages stay on the page, dimmed above a divider that
    holds the summary, and the model can still see an old picture again by its path. When your newest messages
    alone carry more pictures than it holds, about 100 at 1 MP, it gets their paths instead of seeing them; send big
    batches in parts of 40 or so to have each one seen.
-7. On a phone, **☰** beside the title opens the list of chats. Enter there makes a new line and **Send** sends;
+8. On a phone, **☰** beside the title opens the list of chats. Enter there makes a new line and **Send** sends;
    swipe left or right on a full-screen picture to step through them.
 
 The model makes pictures and clips without asking, looks at each result and says what is wrong with it, and makes
