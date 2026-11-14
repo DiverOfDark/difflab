@@ -319,6 +319,8 @@ def _reseed(target: Target) -> None:
 def _made_output(project: load.Project, value: From) -> Any:
     """A made target's output: its file for what it delivers, else what its job left."""
     record = project.records.get(value.target) or {}
+    if record.get("state") in ("queued", "running") and record.get("job") and value.step != 0:
+        return {"from_job": int(record["job"]), "output": value.output}  # queued by an earlier make: its last job
     outputs = record.get("outputs") or {}
     if value.output in outputs:
         return outputs[value.output]
