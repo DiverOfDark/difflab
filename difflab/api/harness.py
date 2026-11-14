@@ -158,8 +158,8 @@ def _run(message: chats.Message, allowed: bool = False) -> None:
     earlier = [one for one in _since_person(message) if _same(one, message) and one.text != REPEATED]
     if name in READING and earlier:
         # A look again after a write is a new question: the folder it reads has moved since.
-        wrote = [one.id for one in _since_person(message) if one.calls[0]["name"] in WRITING and one.id > earlier[-1].id]
-        earlier = [] if wrote else earlier
+        since = [one for one in _since_person(message) if one.id > earlier[-1].id]
+        earlier = [] if any(one.calls[0]["name"] in WRITING for one in since) else earlier
     if name != "run" and len(earlier) >= SAME_MOST:
         _write(message.id, state=chats.DONE, text=REPEATED)
         return
