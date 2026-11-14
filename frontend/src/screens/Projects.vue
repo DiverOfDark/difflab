@@ -17,6 +17,7 @@ import {
   type ProjectStatus,
   type ProjectSummary,
 } from '../api'
+import AgentPane from '../components/project/AgentPane.vue'
 import FileTree from '../components/project/FileTree.vue'
 import MediaViewer from '../components/project/MediaViewer.vue'
 import SourceEditor from '../components/project/SourceEditor.vue'
@@ -62,7 +63,14 @@ const missing = ref<{ path: string; state: string }[]>([])
 const version = ref('')
 const open = ref<ProjectFile | null>(null)
 const status = ref<ProjectStatus | null>(null)
-const tab = ref<'files' | 'editor'>('editor')
+const tab = ref<'files' | 'editor' | 'agent'>('editor')
+
+/** What is selected where the person is reading: it rides along with a message to the agent. */
+function selection(): string {
+  const active = document.activeElement
+  if (active instanceof HTMLTextAreaElement && active.closest('.editor')) return active.value.slice(active.selectionStart, active.selectionEnd)
+  return window.getSelection()?.toString() ?? ''
+}
 const attention = ref(false)
 let poll: ReturnType<typeof setInterval> | undefined
 let statusPoll: ReturnType<typeof setInterval> | undefined
@@ -223,6 +231,7 @@ watch(live, (now, before) => {
     <nav class="tabs seg">
       <button :class="{ on: tab === 'files' }" @click="tab = 'files'">Files</button>
       <button :class="{ on: tab === 'editor' }" @click="tab = 'editor'">Editor</button>
+      <button :class="{ on: tab === 'agent' }" @click="tab = 'agent'">Agent</button>
     </nav>
     <aside class="files">
       <header class="pane-head">
@@ -248,6 +257,8 @@ watch(live, (now, before) => {
       <SourceEditor v-else-if="open" :key="open.path" :slug="slug" :file="open" @saved="loadProject" @reload="loadProject" />
       <p v-else class="muted pad">Pick a file in the tree.</p>
     </section>
+
+    <AgentPane class="agent-pane" :slug="slug" :open="path" :selection="selection" @changed="loadProject" />
 
     <footer class="activity mono">
       <RouterLink v-for="r in live" :key="r.id" :to="`/runs/${r.id}`">{{ r.title }} · {{ r.done }}/{{ r.total }}{{ r.now ? ` · ${r.now}` : '' }}</RouterLink>
@@ -306,7 +317,7 @@ watch(live, (now, before) => {
 
 .project {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) 1fr;
+  grid-template-columns: minmax(220px, 280px) 1fr minmax(320px, 420px);
   grid-template-rows: 1fr auto;
   height: calc(100dvh - 56px);
   min-height: 0;
@@ -337,6 +348,14 @@ watch(live, (now, before) => {
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+}
+.agent-pane {
+  min-height: 0;
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .project {
+    grid-template-columns: minmax(200px, 240px) 1fr minmax(280px, 340px);
+  }
 }
 .actions {
   margin-left: auto;
@@ -375,7 +394,11 @@ watch(live, (now, before) => {
     margin: var(--space-1);
   }
   .project.on-files .editor,
-  .project.on-editor .files {
+  .project.on-files .agent-pane,
+  .project.on-editor .files,
+  .project.on-editor .agent-pane,
+  .project.on-agent .files,
+  .project.on-agent .editor {
     display: none;
   }
 }

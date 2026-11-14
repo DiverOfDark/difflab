@@ -182,6 +182,34 @@ every clip after it stale up to the next cut. Making again reuses whatever did n
 Unplaced photos go in `inbox/`; `POST /api/projects/<name>/describe` writes what each shows and who it likely is
 into `inbox/index.md`.
 
+# Work with a project's agent
+Ask the agent to prepare the film, change a shot, add a member, sort photos, or explain what is left.
+
+The right pane of a project is its agent: the local VLM, working only through the project's files and the queue.
+Each message is sent with the file you have open and any text you selected, so "this shot" means the open one.
+
+In the page:
+1. Open a project; the agent pane is on the right (a third tab on a phone). **New chat** starts another.
+2. Ask in your own words: "Prepare it", "make shot 020 two seconds shorter", "from shot 020 on his coat is soaked",
+   "add a seagull that lands on the rail in chapter 2", "sort these" with photos attached, "what is left before I
+   can run chapter 1?".
+3. Each tool call is a card. A **write** or **edit** card names the file (click to open it) and shows its **diff**.
+4. **Undo** under a reply puts back every file that reply changed, with any later change to the same files.
+5. A call that deletes, cancels a run, or would render more than `gpu_minutes` waits on **Allow** / **Decline**.
+   Clips before the first **Run** are never queued by the agent: it says what waits for you.
+
+What the agent can do, as tools: `tree`, `read`, `write`, `edit`, `move`, `delete`, `find` over the files; `look` at
+pictures and clips (`sheet` for up to 12 on one numbered sheet); `status` for the worklist; `draft` the idea, the
+bible or a chapter's shots with the planner; `check` a chapter's plan or a member against the story with the VLM's
+rulings; `make` and `approve` what files describe; `describe` unplaced photos; `cut_reference` to cut a member out of
+a photo; `make_picture`, `make_clip` and `fetch_image` with `save_to` to keep the result in the project;
+`search_images`, `search_web`; `run` and `cancel_run` for the project's runs; `guide` for the rules of each kind of
+file. Its guides are in `difflab/project/guides/`.
+
+The agent cannot hear: dialogue is checked by transcript, voices by you. It sees a clip as a frame or two a second.
+It writes standing preferences into `NOTES.md` and reads it at the start of each chat; a long chat is summarised,
+so what matters lives in the files.
+
 # Redo a video with one change
 Re-create a video shot by shot with one difference applied.
 
