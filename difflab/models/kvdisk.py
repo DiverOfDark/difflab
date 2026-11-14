@@ -9,6 +9,7 @@ per judged clip.
 
 import hashlib
 import os
+import shutil
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -218,7 +219,13 @@ class DiskCache:
         caches = [generator.cache, *([generator.draft_cache] if generator.draft_cache is not None else [])]
         segments = [t for cache in caches for layer in cache.layers.values() for t in layer.get_tensors()]
         layout = repr([(tuple(t.shape[1:]), str(t.dtype)) for t in segments])
-        self.shelf = Shelf(root / hashlib.sha256(layout.encode()).hexdigest()[:12], budget)
+        folder = root / hashlib.sha256(layout.encode()).hexdigest()[:12]
+        # The budget is one shelf's: a layout no longer loaded (other KV bits) kept its pages for good, 15 GB of
+        # fp16 ones still there 17 days after the move to 8 bits.
+        for other in root.glob("*/"):
+            if other != folder:
+                shutil.rmtree(other, ignore_errors=True)
+        self.shelf = Shelf(folder, budget)
         self.pages = DiskPages(self.shelf, segments)
         self.states = DiskStates(generator.model, generator.recurrent_cache_size, generator.cache, self.shelf)
         self.pagetable = generator.pagetable
