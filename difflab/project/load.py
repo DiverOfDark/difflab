@@ -518,7 +518,9 @@ def _castings(
                 record = project.record(look.picture)
                 given = record is None
                 made = _made(record, layout.output_relative(project.slug, look.picture), given)
-                if given:
+                # With one stop, a picture the judge flagged is the person's to judge on the readiness view: what
+                # shows the look goes ahead with it rather than waiting.
+                if given or (made["state"] == store.NEEDS_REVIEW and project.meta.stops == "run"):
                     made["state"] = store.APPROVED
                 size = list(files.picture_size(project.file(look.picture)))
                 seed = (record or {}).get("seed")
