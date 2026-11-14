@@ -528,6 +528,21 @@ class Continuity(Settings):
 Subtitles = Literal["separate track", "sidecar files", "off"]
 
 
+# MIT. Large-v3 with four decoder layers: transcribing is to check a clip's lines were said, not to subtitle it.
+WHISPER = "openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
+
+
+@dataclass(frozen=True)
+class SpeechSettings(Settings):
+    """Speech to timed text, for checking a clip says its lines."""
+
+    checkpoint: str = setting(WHISPER, "speech model", "a Hugging Face repo at a pinned commit", role="speech")
+    # The judge holds the VLM (17.8 GB) on a 24 GB card that also draws a desktop: the CPU keeps them apart, and is
+    # fast enough. Measured 2026-11-14 on this machine's CPU: 3.2 s to load from the page cache, 5.8-6.2 s a 6-7 s
+    # clip, against a verdict's 20 s. Clips with no line at all were heard as 2-5 words of ambience: only report.
+    device: Literal["cpu", "cuda"] = setting("cpu", "device", "where the speech model runs", keyed=False)
+
+
 @dataclass(frozen=True)
 class AssembleSettings(Settings):
     """A chapter's joins, loudness and subtitles, and the film's chapter markers."""

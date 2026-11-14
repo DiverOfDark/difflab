@@ -892,7 +892,7 @@ export type DownloadFile = { name: string; size: number; uses: DownloadUse[] }
 export type Download = { id: string; source: 'huggingface' | 'civitai' | 'url'; name: string; revision: string; size: number; files: DownloadFile[] }
 export const listDownloads = () => json<Download[]>('/api/downloads')
 export const deleteDownload = (id: string, files: string[] = []) => json<Download[]>('/api/downloads', send('DELETE', { id, files }))
-export type DiskRow = { id: 'models' | 'results' | 'made' | 'steps' | 'vlm' | 'logs' | 'records' | 'other'; bytes: number; free: number; names?: string[] }
+export type DiskRow = { id: 'models' | 'results' | 'projects' | 'made' | 'steps' | 'vlm' | 'logs' | 'records' | 'other'; bytes: number; free: number; names?: string[] }
 export type Disk = { rows: DiskRow[]; pending: string[]; vlm_budget: number; blob_budget: number }
 export const readDisk = () => json<Disk>('/api/disk')
 export const clearDisk = (what: string) => json<Disk>('/api/disk/clear', send('POST', { what }))
@@ -996,6 +996,8 @@ export interface ProjectSummary {
   shots?: number
   members?: number
   updated?: number
+  /** Runs of the project queued or under way. */
+  live?: number
   error?: string
 }
 
@@ -1035,7 +1037,38 @@ export interface ProjectFile {
   problems: ProjectProblem[]
   /** Written by the engine: shown, never saved. */
   made: boolean
+  /** A typed file as its form's data; null for a file with no form. */
+  data: Record<string, any> | null
 }
+
+export interface ProjectModel {
+  slug: string
+  title: string
+  members: {
+    id: string
+    folder: string
+    kind: string
+    noun: string
+    path: string
+    pictures: { path: string; role: string; plate: string | null }[]
+    looks: { stem: string; name: string; path: string; picture: string | null }[]
+  }[]
+  chapters: { stem: string; title: string; path: string; shots: { stem: string; path: string; seconds: number; cast: string[] }[] }[]
+}
+export const projectModel = (slug: string) => json<ProjectModel>(`/api/projects/${encodeURIComponent(slug)}/model`)
+export const saveProjectData = (slug: string, path: string, data: Record<string, any>, base: string) =>
+  json<{ sha: string; problems: ProjectProblem[]; stale: ProjectTarget[] }>(
+    `/api/projects/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(path)}`,
+    send('PUT', { data, base }),
+  )
+export const settleConflict = (slug: string, member: string, says: string, keep: 'picture' | 'story' | 'leave') =>
+  json<{ changed: string[] }>(`/api/projects/${encodeURIComponent(slug)}/settle`, post({ member, says, keep }))
+export const memberConflicts = (slug: string, member: string) =>
+  json<{ notes?: string[]; texts?: { novel_says: string; reference_shows: string; lines: string[][]; novel_trait: Record<string, string> }[] }>(
+    `/api/projects/${encodeURIComponent(slug)}/conflicts?member=${encodeURIComponent(member)}`,
+  )
+export const moveProjectFile = (slug: string, from: string, to: string) =>
+  json<unknown>(`/api/projects/${encodeURIComponent(slug)}/move`, post({ from, to }))
 
 export interface ProjectStatus {
   slug: string

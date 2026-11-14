@@ -71,6 +71,8 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "look", "description": "Pictures and clips shown to you; `sheet` lays up to 12 pictures on one "
      "numbered sheet. A clip is shown as frames.",
      "parameters": _schema({"paths": _PATHS, "sheet": {"type": "boolean"}}, ("paths",))},
+    {"name": "listen", "description": "A clip's or a sound's speech as timed text: you cannot hear, this is how "
+     "dialogue is checked.", "parameters": _schema({"path": _PATH}, ("path",))},
     {"name": "status", "description": "The worklist: lint errors, stops, what is missing, stale or flagged with "
      "estimates, live runs, what is left to render.", "parameters": _schema({"path": _PATH})},
     {"name": "make", "description": "Make what the paths name: a picture, keyframe or clip, a member folder (its "
@@ -178,6 +180,19 @@ def call(slug: str, chat: int, reply: int, name: str, given: dict[str, Any], all
         return _look(slug, [str(p) for p in given.get("paths") or []], bool(given.get("sheet")))
     if name == "status":
         return Answer(worklist(slug, str(given.get("path") or "")))
+    if name == "listen":
+        path = str(given["path"])
+        if layout.type_of(path) not in ("clip", "sound") or not layout.resolve(slug, path).is_file():
+            raise ValueError(f"{path} is not a clip or a sound in the project")
+        project = load.read(slug)
+        settings = load.settings(project, "transcribe").data()
+        with store.connect() as connection, store.transaction(connection):
+            run_id = store.next_run_id(connection, datetime.now().strftime("%Y-%m-%d-%H%M%S"))
+            store.add_run(connection, run_id, title=f"{project.meta.title or slug} · listen {path}", asked_by="agent",
+                          scope=f"project:{slug}:listen", spec={"project": slug}, project=slug)  # fmt: skip
+            store.add_job(connection, run_id, "transcribe", {"path": layout.output_relative(slug, path)},
+                          label=f"listen {path}", settings=settings)  # fmt: skip
+        return Follow(run_id, f"listening to {path}", {"kind": "listen", "path": path})
     if name == "make":
         return _make(slug, given, allowed)
     if name == "draft":
@@ -244,6 +259,11 @@ def after(slug: str, spec: dict[str, Any], run: dict[str, Any]) -> Answer:
             return Answer("clean: the rulings found nothing")
         return Answer("\n".join(f"{p.get('path')}:{p.get('line', '')} {p.get('message') or p.get('novel_says')}"
                                 for p in found))  # fmt: skip
+    if kind == "listen":
+        segments = outputs.get("segments") or []
+        if not segments:
+            return Answer(f"nothing heard in {spec.get('path')}")
+        return Answer("\n".join(f"{float(a):5.1f}-{float(b):5.1f} s: {t}" for a, b, t in segments))
     if kind == "cut":
         return Answer(str(outputs.get("said") or f"the run {run['status']}"),
                       [layout.output_relative(slug, outputs["path"])] if outputs.get("path") else [])  # fmt: skip

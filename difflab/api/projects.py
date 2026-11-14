@@ -7,8 +7,9 @@ import shutil
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 
-from difflab.project import build, files, formats, layout, load, status, views
+from difflab.project import build, bundle, files, formats, layout, load, status, views
 from difflab.project import draft as drafting
 
 router = APIRouter(prefix="/api/projects")
@@ -39,6 +40,7 @@ def listing() -> list[dict[str, Any]]:
             "slug": project.slug, "title": project.meta.title or project.slug, "engine": project.meta.engine,
             "chapters": len(project.chapters), "shots": len(project.shots()), "members": len(project.cast),
             "updated": max((n.mtime for n in files.walk(project.slug)), default=0.0),
+            "live": len(drafting.live(project.slug)),
         })  # fmt: skip
     return sorted(out, key=lambda p: -float(p.get("updated") or 0.0))
 
@@ -50,6 +52,19 @@ def slug_for(title: str) -> str:
     while (layout.ROOT / slug).exists():
         slug, count = f"{base}-{count}", count + 1
     return slug
+
+
+@router.post("/import")
+async def import_project(request: Request) -> dict[str, Any]:
+    """A zip an export made, as a new project under its title's name."""
+    form = await request.form()
+    item = form.get("file")
+    if item is None or isinstance(item, str):
+        raise HTTPException(400, "a zip, as the form's `file`")
+    try:
+        return {"slug": bundle.import_zip(await item.read())}
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
 
 
 @router.post("")
@@ -76,6 +91,19 @@ def remove(slug: str, body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(400, "type the project's title to delete it")
     shutil.rmtree(layout.root(slug))
     return {"deleted": slug}
+
+
+@router.get("/{slug}/export")
+def export(slug: str, media: str = "all", history: bool = False) -> StreamingResponse:
+    """The folder as a zip: `media` all, pictures (no clips or film) or none (text and given photos); `history`
+    carries every file's versions."""
+    _guarded(slug)
+    if media not in bundle.MEDIA:
+        raise HTTPException(400, f"media is one of {', '.join(bundle.MEDIA)}")
+    return StreamingResponse(
+        bundle.export(slug, media, history), media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{slug}.zip"'},
+    )  # fmt: skip
 
 
 @router.get("/{slug}/version")
@@ -116,6 +144,7 @@ def read_file(slug: str, path: str) -> dict[str, Any]:
     return {
         "path": path, "type": kind, "text": text, "sha": files.text_sha(text),
         "problems": [p.data() for p in linted.of(path)], "made": layout.made_text(path),
+        "data": formats.data_of(kind, text, path),
     }  # fmt: skip
 
 
@@ -166,8 +195,10 @@ def write_file(slug: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
     """`text` as the Source view has it, `base` the sha it was read at: refused with 409 when the file moved since."""
     _guarded(slug)
     try:
-        sha = files.write_text(slug, path, str(body.get("text") or ""), files.step_id("person"), "person",
-                               body.get("base"))  # fmt: skip
+        text = str(body.get("text") or "")
+        if body.get("data") is not None:
+            text = formats.text_of(layout.type_of(path), dict(body["data"]))
+        sha = files.write_text(slug, path, text, files.step_id("person"), "person", body.get("base"))
     except (files.Changed, layout.OutsideProject, ValueError) as error:
         raise _refused(error) from error
     _, linted, _ = status.checked(slug)
@@ -264,6 +295,27 @@ def approve(slug: str, body: dict[str, Any]) -> dict[str, Any]:
         return {"approved": build.approve(slug, [str(p) for p in body.get("paths") or []], "person")}
     except LookupError as error:
         raise _refused(error) from error
+
+
+@router.post("/{slug}/settle")
+def settle(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`{member, says, keep}` with `keep` of picture, story or leave: `views.settle`."""
+    _guarded(slug)
+    try:
+        return {"changed": views.settle(slug, str(body.get("member") or ""), str(body.get("says") or ""),
+                                        str(body.get("keep") or ""))}  # fmt: skip
+    except (LookupError, ValueError) as error:
+        raise _refused(error) from error
+
+
+@router.get("/{slug}/conflicts")
+def conflicts(slug: str, member: str) -> dict[str, Any]:
+    _guarded(slug)
+    project = load.read(slug)
+    found = project.member(member)
+    if found is None:
+        raise HTTPException(404, f"no member {member!r}")
+    return dict((project.records.get(f"{found.folder}/{found.id}/conflicts.md") or {}).get("findings") or {})
 
 
 @router.get("/{slug}/history")

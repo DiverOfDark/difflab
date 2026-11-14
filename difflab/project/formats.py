@@ -592,3 +592,50 @@ def read_shot(text: str, path: str) -> tuple[ShotFile, list[Problem]]:
 
 def _plain(value: float) -> int | float:
     return int(value) if float(value).is_integer() else round(float(value), 3)
+
+
+# --- data for the page's forms, through the same parsers and serialisers ------------------------------
+FORMED = ("project", "plot", "character", "location", "prop", "style", "look", "shot")
+
+
+def data_of(kind: str, text: str, path: str) -> dict[str, Any] | None:
+    """A typed file as plain data, or None for a type with no form."""
+    if kind == "project":
+        return dataclasses.asdict(read_project(text, path)[0])
+    if kind == "plot":
+        return dataclasses.asdict(read_plot(text, path)[0])
+    if kind in ("character", "location", "prop", "style"):
+        return dataclasses.asdict(read_member(text, path, kind)[0])
+    if kind == "look":
+        return dataclasses.asdict(read_look(text, path)[0])
+    if kind == "shot":
+        return dataclasses.asdict(read_shot(text, path)[0])
+    return None
+
+
+def text_of(kind: str, data: dict[str, Any]) -> str:
+    """The one way a form's data becomes a file's text."""
+    if kind == "project":
+        project = ProjectFile(**_fields(ProjectFile, data))
+        project.shot_seconds = (float(project.shot_seconds[0]), float(project.shot_seconds[1]))
+        return project.text()
+    if kind == "plot":
+        return PlotFile(**_fields(PlotFile, data)).text()
+    if kind in ("character", "location", "prop", "style"):
+        member = MemberFile(**_fields(MemberFile, data))
+        member.extra_sections = [(str(n), str(b)) for n, b in member.extra_sections]
+        return member.text(kind)
+    if kind == "look":
+        return LookFile(**_fields(LookFile, data)).text()
+    if kind == "shot":
+        shot = ShotFile(**_fields(ShotFile, data))
+        shot.beats = [BeatLine(**_fields(BeatLine, b)) for b in data.get("beats", [])]
+        shot.dialogue = [DialogueLine(**_fields(DialogueLine, d)) for d in data.get("dialogue", [])]
+        shot.extra_sections = [(str(n), str(b)) for n, b in shot.extra_sections]
+        return shot.text()
+    raise ValueError(f"a {kind} file has no form: edit its source")
+
+
+def _fields(cls: Any, data: dict[str, Any]) -> dict[str, Any]:
+    names = {f.name for f in dataclasses.fields(cls)}
+    return {k: v for k, v in data.items() if k in names}

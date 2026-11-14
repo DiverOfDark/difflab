@@ -55,7 +55,12 @@ const clock = { get t() { return playT.value } }
 const playing = ref(false)
 const video = ref<HTMLVideoElement | null>(null)
 const start = computed(() => starts.value[index.value] ?? 0)
-const summary = computed(() => `${shots.value.length} shots · ${mmss(total.value)}`)
+/** Shots whose clip is stale: what the edits since it was made will render again. */
+const stale = computed(() => new Set(shots.value.filter((s) => s.pipe[2] === 'stale').map((s) => s.id)))
+const summary = computed(() => {
+  const again = stale.value.size ? ` · ${stale.value.size} to render again` : ''
+  return `${shots.value.length} shots · ${mmss(total.value)}${again}`
+})
 
 function select(i: number, t = starts.value[i]) {
   if (!shots.value[i]) return
@@ -193,7 +198,7 @@ async function send() {
       :focus="null"
       :clock="clock"
       :summary="summary"
-      :marked="new Set<number>()"
+      :marked="stale"
       :zoom="zoom"
       @seek="seek"
       @zoom="zoom = $event"

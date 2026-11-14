@@ -390,6 +390,8 @@ def _judged(connection: sqlite3.Connection, slug: str, path: str, job: store.Job
     if record.get("state") == "approved" and record.get("by") == "person":
         return
     verdict = {k: outputs.get(k) for k in ("score", "cast", "issues", "notes", "gate")}
+    if "transcript" in outputs:
+        ledger.put(slug, path, transcript=outputs["transcript"], lines=outputs.get("lines") or [])
     takes_needed = _maker(connection, job)
     if outputs.get("unjudged"):
         ledger.put(slug, path, state="flagged", by="judge", verdict=verdict)
@@ -481,7 +483,7 @@ def _clip_judged(
         if current in keys
         else [*earlier, take]
     )
-    revised = _revised(render, take)
+    revised = _revised(render, take, str(job.inputs.get("caption") or ""))
     if outputs.get("passed"):
         ledger.put(slug, path, state="approved", by="judge", verdict={**verdict, **revised}, takes=takes)
         return
@@ -498,7 +500,8 @@ def _clip_judged(
     if best is not take:
         store.set_job_outputs(connection, render.id, kept)
         _materialise(slug, path, render, kept, "chunk")
-    said = {k: v for k, v in best.items() if k not in ("seed", "outputs")} | _revised(render, best)
+    said = {k: v for k, v in best.items() if k not in ("seed", "outputs")}
+    said |= _revised(render, best, str(job.inputs.get("caption") or ""))
     ledger.put(slug, path, state="flagged", by="judge", seed=int(best["seed"]), takes=takes, verdict=said)
     if not again and any(
         one.tool == "render_shot" and not one.settled for one in store.jobs_of(connection, job.run_id)
@@ -506,11 +509,11 @@ def _clip_judged(
         store.set_run_state(connection, job.run_id, store.PAUSED)  # the shots still to come open on this one
 
 
-def _revised(render: store.Job, take: dict[str, Any]) -> dict[str, Any]:
+def _revised(render: store.Job, take: dict[str, Any], caption: str = "") -> dict[str, Any]:
     """The prompt a kept take was rendered from when the judge rewrote it, so the next make finds it by its key."""
     rendered = take["outputs"].get("prompt")
-    asked = str(render.inputs.get("prompt") or "")
-    return {"revised": {"from": asked, "to": rendered}} if rendered and rendered != asked else {}
+    compiled = str(caption or render.inputs.get("prompt") or "")
+    return {"revised": {"from": compiled, "to": rendered}} if rendered and rendered != compiled else {}
 
 
 def _review(slug: str, path: str) -> None:
@@ -538,8 +541,11 @@ def _review(slug: str, path: str) -> None:
             lines.append(f"notes: {verdict['notes']}")
         for number, take in enumerate(record.get("takes") or [], 1):
             lines.append(f"take {number}: seed {take.get('seed')}, score {float(take.get('score') or 0):.2f}")
-        if record.get("transcript"):
-            lines += ["transcript:", str(record["transcript"])]
+        if record.get("transcript") is not None:
+            lines += ["transcript (the speech check reports only):", str(record["transcript"]) or "(nothing heard)"]
+            lines += [
+                f"- {float(one['share']):.0%} of “{one['line']}” heard in order" for one in record.get("lines") or []
+            ]
         lines.append("")
     files.write_made(slug, f"{base}.review.md", "\n".join(lines) + "\n")
 
