@@ -61,12 +61,13 @@ def add_run(
     production_id: int | None = None,
     state: str = QUEUED,
     at: float | None = None,
+    project: str | None = None,
 ) -> Run:
     moment = _now(at)
     connection.execute(
-        "INSERT INTO runs (id, production_id, asked_by, scope, title, spec, state, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (run_id, production_id, asked_by, scope, title, None if spec is None else _dump(spec), state, moment),
+        "INSERT INTO runs (id, production_id, asked_by, scope, title, spec, state, created_at, project) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (run_id, production_id, asked_by, scope, title, None if spec is None else _dump(spec), state, moment, project),
     )
     made = run(connection, run_id)
     assert made is not None
@@ -120,13 +121,15 @@ def add_job(
     for_kind: str | None = None,
     for_id: int | None = None,
     key: str | None = None,
+    for_path: str | None = None,
 ) -> Job:
     row = connection.execute("SELECT coalesce(max(position), -1) + 1 FROM jobs WHERE run_id = ?", (run_id,)).fetchone()
     cursor = connection.execute(
-        "INSERT INTO jobs (run_id, position, tool, label, for_kind, for_id, inputs, settings, key, state) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (run_id, int(row[0]), tool, label, for_kind, for_id, _dump(inputs), _dump(settings or {}), key, QUEUED),
-    )
+        "INSERT INTO jobs (run_id, position, tool, label, for_kind, for_id, inputs, settings, key, state, for_path) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (run_id, int(row[0]), tool, label, for_kind, for_id, _dump(inputs), _dump(settings or {}), key, QUEUED,
+         for_path),
+    )  # fmt: skip
     made = job(connection, int(cursor.lastrowid or 0))
     assert made is not None
     return made

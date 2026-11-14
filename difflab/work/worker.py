@@ -142,7 +142,12 @@ class Worker(threading.Thread):
             ctx.task_id = None
             with store.connect() as connection:
                 store.end_job(connection, job.id, state, outputs=outputs, error=error)
-                made.settle(connection, job, outputs, state)
+                if job.for_kind == "project":
+                    from difflab.project import build  # here: the project package imports the planner
+
+                    build.settle(connection, job, outputs, state)
+                else:
+                    made.settle(connection, job, outputs, state)
                 if state not in (store.DONE, store.SKIPPED):
                     _cancel_rest(connection, job.run_id, f"{error} in job {job.position + 1}")
                 elif cancelled:

@@ -154,6 +154,34 @@ A shot's caption is compiled from its plan every time the folder changes; a `## 
 as the caption instead. The checks are the planner's own: timing, carries, one main beat, closings, crowd, camera, the
 writer's rules on each beat and the caption's labels and length.
 
+# Make a project's pictures and clips
+Draw references, plates, looks and keyframes, render clips, and what stale means in a project.
+
+Everything a project renders is a file beside the text it was made from: a look's picture beside its `.look.md`, a
+shot's `010.keyframe.png` and `010.clip.mp4` beside `010.shot.md`, a chapter's video in `film/`. Each has a state:
+missing, queued, running, made (not judged yet), flagged (below the judge's gate after its retries), approved (by
+the judge or a person), stale (something it is made from changed), failed, or given (a file put there by hand, used
+as it is and never remade). The tree's three dots on a shot are its keyframe, prompt and clip.
+
+In the page:
+1. Open a member's folder, a plot, a chapter's `shots/` folder or `project.md` → **Make pictures**: the drawn
+   references, plates (with `plate: true` in the member's file), looks and keyframes not yet made or stale.
+2. Open a picture or a clip: **Approve** keeps it whatever the judge said; **Redo** makes it again on a new seed.
+3. **Run** at the bottom renders every chapter's clips, joins it into `film/<chapter>.mp4`, and the film into
+   `film/film.mp4`. The first Run is always the person's; after it, a remake estimated over `gpu_minutes` in
+   `project.md` asks first.
+4. Drop files on a folder in the tree to put them there; drop a picture at a made thing's name to replace it.
+5. Open a file and edit its source; **Save** (Ctrl+S). A save refused because the file changed underneath offers
+   **Reload**.
+
+Stale is worked out from the files, not marked: a target is stale when anything it would be made from changed
+since it was made (a word in a look, a beat, a picture's bytes, a setting), or when what it is made from is
+itself stale, missing or flagged. A chained clip is made from the clip before it, so an edit to one shot makes
+every clip after it stale up to the next cut. Making again reuses whatever did not change.
+
+Unplaced photos go in `inbox/`; `POST /api/projects/<name>/describe` writes what each shows and who it likely is
+into `inbox/index.md`.
+
 # Redo a video with one change
 Re-create a video shot by shot with one difference applied.
 

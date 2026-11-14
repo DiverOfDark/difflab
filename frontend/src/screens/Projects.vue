@@ -5,16 +5,21 @@ import {
   createProject,
   draftProject,
   listProjects,
+  makeProject,
   projectFile,
-  projectMedia,
   projectStatus,
   projectTree,
   projectVersion,
+  runProject,
+  uploadToProject,
   type ProjectFile,
   type ProjectNode,
   type ProjectStatus,
   type ProjectSummary,
 } from '../api'
+import FileTree from '../components/project/FileTree.vue'
+import MediaViewer from '../components/project/MediaViewer.vue'
+import SourceEditor from '../components/project/SourceEditor.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,6 +29,7 @@ const path = computed(() => {
   const given = route.params.path
   return Array.isArray(given) ? given.join('/') : typeof given === 'string' ? given : ''
 })
+const said = (failure: unknown) => String(failure instanceof Error ? failure.message : failure)
 
 // --- the list ------------------------------------------------------------------------------------
 const projects = ref<ProjectSummary[]>([])
@@ -35,7 +41,7 @@ async function loadList() {
     projects.value = await listProjects()
     problem.value = ''
   } catch (failure) {
-    problem.value = String(failure instanceof Error ? failure.message : failure)
+    problem.value = said(failure)
   }
 }
 
@@ -46,18 +52,20 @@ async function make() {
     title.value = ''
     await router.push(`/projects/${made.slug}/project.md`)
   } catch (failure) {
-    problem.value = String(failure instanceof Error ? failure.message : failure)
+    problem.value = said(failure)
   }
 }
 
 // --- one project ---------------------------------------------------------------------------------
 const nodes = ref<ProjectNode[]>([])
+const missing = ref<{ path: string; state: string }[]>([])
 const version = ref('')
 const open = ref<ProjectFile | null>(null)
 const status = ref<ProjectStatus | null>(null)
 const tab = ref<'files' | 'editor'>('editor')
-const expanded = ref(new Set<string>())
+const attention = ref(false)
 let poll: ReturnType<typeof setInterval> | undefined
+let statusPoll: ReturnType<typeof setInterval> | undefined
 
 const MEDIA = new Set(['picture', 'clip', 'sound', 'file'])
 const kindOf = (p: string) => nodes.value.find((n) => n.path === p)?.type ?? ''
@@ -67,19 +75,22 @@ async function loadProject() {
   try {
     const tree = await projectTree(slug.value)
     nodes.value = tree.nodes
+    missing.value = tree.missing
     version.value = tree.version
     status.value = await projectStatus(slug.value)
     await loadFile()
     problem.value = ''
   } catch (failure) {
-    problem.value = String(failure instanceof Error ? failure.message : failure)
+    problem.value = said(failure)
   }
 }
 
 async function loadFile() {
-  open.value = null
   const p = path.value
-  if (!p || MEDIA.has(kindOf(p)) || kindOf(p) === 'folder') return
+  if (!p || MEDIA.has(kindOf(p)) || kindOf(p) === 'folder' || !kindOf(p)) {
+    open.value = null
+    return
+  }
   open.value = await projectFile(slug.value, p)
 }
 
@@ -97,138 +108,92 @@ watch(
   slug,
   (now) => {
     clearInterval(poll)
+    clearInterval(statusPoll)
     if (now) {
       void loadProject()
       poll = setInterval(tick, 1000)
+      statusPoll = setInterval(async () => {
+        if (!document.hidden && slug.value) status.value = await projectStatus(slug.value).catch(() => status.value)
+      }, 5000)
     } else void loadList()
   },
   { immediate: true },
 )
 watch(path, () => {
   tab.value = 'editor'
-  void loadFile().catch((failure) => (problem.value = String(failure instanceof Error ? failure.message : failure)))
+  void loadFile().catch((failure) => (problem.value = said(failure)))
 })
-onBeforeUnmount(() => clearInterval(poll))
-
-/** One row of the tree: a folder, a file, or a shot whose siblings fold under its number. */
-interface Row {
-  path: string
-  name: string
-  depth: number
-  folder: boolean
-  problems: number
-  shot?: { keyframe: boolean; prompt: boolean; clip: boolean }
-  children?: string[]
-}
-
-const SHOT = /^(.*\/)?(\d+)\.(shot\.md|keyframe\.png|prompt\.md|clip\.mp4|review\.md)$/
-
-const rows = computed<Row[]>(() => {
-  const out: Row[] = []
-  const byParent = new Map<string, ProjectNode[]>()
-  for (const node of nodes.value) {
-    const parent = node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : ''
-    byParent.set(parent, [...(byParent.get(parent) ?? []), node])
-  }
-  const count = (prefix: string) =>
-    nodes.value.filter((n) => n.path === prefix || n.path.startsWith(`${prefix}/`)).reduce((sum, n) => sum + n.problems, 0)
-  const walk = (parent: string, depth: number) => {
-    const children = byParent.get(parent) ?? []
-    const shots = new Map<string, ProjectNode[]>()
-    for (const node of children) {
-      const found = !node.type.startsWith('folder') && SHOT.exec(node.path)
-      if (found) {
-        const key = `${found[1] ?? ''}${found[2]}`
-        shots.set(key, [...(shots.get(key) ?? []), node])
-      }
-    }
-    const folders = children.filter((n) => n.type === 'folder')
-    const plain = children.filter((n) => n.type !== 'folder' && !SHOT.test(n.path))
-    for (const node of plain) out.push({ path: node.path, name: node.path.split('/').pop() ?? '', depth, folder: false, problems: node.problems })
-    for (const [key, group] of shots) {
-      const has = (suffix: string) => group.some((n) => n.path.endsWith(suffix))
-      const main = group.find((n) => n.path.endsWith('.shot.md')) ?? group[0]
-      out.push({
-        path: main.path,
-        name: key.split('/').pop() ?? key,
-        depth,
-        folder: false,
-        problems: group.reduce((sum, n) => sum + n.problems, 0),
-        shot: { keyframe: has('.keyframe.png'), prompt: has('.prompt.md'), clip: has('.clip.mp4') },
-        children: group.filter((n) => n !== main).map((n) => n.path),
-      })
-      if (expanded.value.has(main.path)) {
-        for (const child of group.filter((n) => n !== main))
-          out.push({ path: child.path, name: child.path.split('/').pop() ?? '', depth: depth + 1, folder: false, problems: child.problems })
-      }
-    }
-    for (const node of folders) {
-      out.push({ path: node.path, name: node.path.split('/').pop() ?? '', depth, folder: true, problems: count(node.path) })
-      if (!closed.value.has(node.path)) walk(node.path, depth + 1)
-    }
-  }
-  walk('', 0)
-  return out
+onBeforeUnmount(() => {
+  clearInterval(poll)
+  clearInterval(statusPoll)
 })
 
-const closed = ref(new Set<string>())
-function toggle(row: Row) {
-  const set = row.folder ? closed : expanded
-  const next = new Set(set.value)
-  const key = row.path
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  set.value = next
-}
-
-const to = (p: string) => `/projects/${slug.value}/${p}`
-const lines = computed(() => (open.value?.text ?? '').split('\n'))
-const problemsAt = computed(() => {
-  const out = new Map<number, string>()
-  for (const p of open.value?.problems ?? []) out.set(p.line, p.severity)
-  return out
-})
 const media = computed(() => (path.value && MEDIA.has(kindOf(path.value)) ? kindOf(path.value) : ''))
 const errors = computed(() => status.value?.errors ?? 0)
+const target = computed(() => status.value?.made?.targets[path.value] ?? null)
 
-/** What can be drafted from the open path: the bible and every chapter from project.md, one chapter from its plot
- *  or its shots folder. */
+// --- drafting, making, running -------------------------------------------------------------------
 const drafts = computed(() => {
   const p = path.value
-  if (p === 'project.md') return [{ label: 'Draft bible', what: 'bible' as const, chapter: '' }, { label: 'Draft all shots', what: 'shots' as const, chapter: '' }]
+  if (p === 'project.md')
+    return [
+      { label: 'Draft bible', what: 'bible' as const, chapter: '' },
+      { label: 'Draft all shots', what: 'shots' as const, chapter: '' },
+    ]
   const plot = /^plot\/(.+)\.plot\.md$/.exec(p) ?? /^shots\/([^/]+)\/?$/.exec(p)
   return plot ? [{ label: 'Draft shots', what: 'shots' as const, chapter: plot[1] }] : []
 })
+const makes = computed(() => {
+  const p = path.value
+  if (/^(characters|locations|props|style)\/[^/]+\/?$/.test(p)) return [{ label: 'Make pictures', what: 'pictures' }]
+  if (/^plot\/.+\.plot\.md$/.test(p) || /^shots\/[^/]+\/?$/.test(p)) return [{ label: 'Make pictures', what: 'pictures' }]
+  if (p === 'project.md') return [{ label: 'Make all pictures', what: 'pictures' }]
+  return []
+})
 const fresh = ref(false)
-const drafting = ref(false)
-async function draft(what: 'bible' | 'shots', chapter: string) {
-  drafting.value = true
+const busy = ref(false)
+const note = ref('')
+
+async function act(work: () => Promise<string>) {
+  busy.value = true
   try {
-    await draftProject(slug.value, what, chapter, fresh.value)
+    note.value = await work()
     status.value = await projectStatus(slug.value)
     problem.value = ''
   } catch (failure) {
-    problem.value = String(failure instanceof Error ? failure.message : failure)
+    problem.value = said(failure)
   }
-  drafting.value = false
+  busy.value = false
 }
+const draft = (what: 'bible' | 'shots', chapter: string) =>
+  act(async () => {
+    const queued = await draftProject(slug.value, what, chapter, fresh.value)
+    return `drafting in ${queued.runs.length} run${queued.runs.length === 1 ? '' : 's'}`
+  })
+const makeHere = (what: string) =>
+  act(async () => {
+    const made = await makeProject(slug.value, [path.value === 'project.md' ? '' : path.value], what, fresh.value)
+    return made.queued.length ? `${made.queued.length} queued, about ${made.minutes} min${made.waiting.length ? ` · ${made.waiting.length} wait` : ''}` : 'nothing to make'
+  })
+const run = () =>
+  act(async () => {
+    const ran = await runProject(slug.value)
+    const refused = Object.entries(ran.refused)
+    return `${ran.runs.length} runs queued${refused.length ? ` · not ready: ${refused.map(([c, why]) => `${c} (${why})`).join('; ')}` : ''}`
+  })
+
+async function dropped(folder: string, chosen: File[]) {
+  await act(async () => {
+    const placed = await uploadToProject(slug.value, folder, chosen)
+    return `${placed.placed.length} file${placed.placed.length === 1 ? '' : 's'} into ${folder}`
+  })
+  await loadProject()
+}
+
 const live = computed(() => status.value?.runs ?? [])
 watch(live, (now, before) => {
   if (before?.length && !now.length) void loadProject()
 })
-let statusPoll: ReturnType<typeof setInterval> | undefined
-watch(
-  slug,
-  (now) => {
-    clearInterval(statusPoll)
-    if (now)
-      statusPoll = setInterval(async () => {
-        if (!document.hidden && slug.value) status.value = await projectStatus(slug.value).catch(() => status.value)
-      }, 5000)
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => clearInterval(statusPoll))
 </script>
 
 <template>
@@ -263,52 +228,36 @@ onBeforeUnmount(() => clearInterval(statusPoll))
       <header class="pane-head">
         <RouterLink to="/projects" class="muted">Projects</RouterLink>
         <strong>{{ status?.title || slug }}</strong>
+        <label class="muted filter" title="only what has problems or is not made"><input v-model="attention" type="checkbox" /> attention</label>
       </header>
-      <ul class="tree mono">
-        <li v-for="row in rows" :key="row.path" :class="{ here: row.path === path }" :style="{ paddingLeft: `${8 + row.depth * 14}px` }">
-          <button v-if="row.folder || row.children?.length" class="quiet fold" @click="toggle(row)">
-            {{ row.folder ? (closed.has(row.path) ? '▸' : '▾') : expanded.has(row.path) ? '▾' : '▸' }}
-          </button>
-          <span v-else class="fold" />
-          <RouterLink :to="to(row.path)" @click="tab = 'editor'">{{ row.name }}{{ row.folder ? '/' : '' }}</RouterLink>
-          <span v-if="row.shot" class="dots" title="keyframe · prompt · clip">
-            <i :class="{ on: row.shot.keyframe }" /><i :class="{ on: row.shot.prompt }" /><i :class="{ on: row.shot.clip }" />
-          </span>
-          <span v-if="row.problems" class="count">{{ row.problems }}</span>
-        </li>
-      </ul>
+      <FileTree :slug="slug" :nodes="nodes" :missing="missing" :here="path" :attention="attention" @open="tab = 'editor'" @drop="dropped" />
     </aside>
 
     <section class="editor">
       <header class="pane-head">
         <span class="mono">{{ path || 'nothing open' }}</span>
-        <span v-if="open?.made" class="muted">written by the engine</span>
         <span class="muted">{{ errors ? `${errors} error${errors === 1 ? '' : 's'} in the project` : 'lint clean' }}</span>
-        <span v-if="drafts.length" class="actions">
-          <label class="muted" title="ask the planner again instead of reusing its answers"><input v-model="fresh" type="checkbox" /> fresh</label>
-          <button v-for="d in drafts" :key="d.label" :disabled="drafting || live.length > 0" @click="draft(d.what, d.chapter)">{{ d.label }}</button>
+        <span v-if="drafts.length || makes.length" class="actions">
+          <label class="muted" title="ask again: the planner's answers, or new seeds"><input v-model="fresh" type="checkbox" /> fresh</label>
+          <button v-for="d in drafts" :key="d.label" :disabled="busy || live.length > 0" @click="draft(d.what, d.chapter)">{{ d.label }}</button>
+          <button v-for="m in makes" :key="m.label" :disabled="busy" @click="makeHere(m.what)">{{ m.label }}</button>
         </span>
       </header>
-      <p v-if="problem" class="fail">{{ problem }}</p>
-      <div v-if="media === 'picture'" class="media"><img :src="projectMedia(slug, path)" :alt="path" /></div>
-      <div v-else-if="media === 'clip'" class="media"><video :src="projectMedia(slug, path)" controls /></div>
-      <div v-else-if="media === 'sound'" class="media"><audio :src="projectMedia(slug, path)" controls /></div>
-      <template v-else-if="open">
-        <pre class="source mono"><code><span v-for="(text, i) in lines" :key="i" class="line" :class="problemsAt.get(i + 1)"><i>{{ i + 1 }}</i>{{ text }}
-</span></code></pre>
-        <ul v-if="open.problems.length" class="problems">
-          <li v-for="(p, i) in open.problems" :key="i" :class="p.severity">
-            <span class="mono">{{ p.line }}</span> <strong>{{ p.code }}</strong> {{ p.message }}
-          </li>
-        </ul>
-      </template>
-      <p v-else class="muted">Pick a file in the tree.</p>
+      <p v-if="problem" class="fail pad">{{ problem }}</p>
+      <MediaViewer v-if="media" :slug="slug" :path="path" :kind="media" :target="target" :version="version" @changed="loadProject" />
+      <SourceEditor v-else-if="open" :key="open.path" :slug="slug" :file="open" @saved="loadProject" @reload="loadProject" />
+      <p v-else class="muted pad">Pick a file in the tree.</p>
     </section>
+
     <footer class="activity mono">
-      <template v-if="live.length">
-        <RouterLink v-for="r in live" :key="r.id" :to="`/runs/${r.id}`">{{ r.title }} · {{ r.done }}/{{ r.total }}{{ r.now ? ` · ${r.now}` : '' }}</RouterLink>
-      </template>
-      <span v-else class="muted">nothing of this project is queued</span>
+      <RouterLink v-for="r in live" :key="r.id" :to="`/runs/${r.id}`">{{ r.title }} · {{ r.done }}/{{ r.total }}{{ r.now ? ` · ${r.now}` : '' }}</RouterLink>
+      <span v-if="!live.length" class="muted">nothing of this project is queued</span>
+      <span v-if="note" class="muted">{{ note }}</span>
+      <span class="spacer" />
+      <span v-if="status?.made?.flagged.length" class="warn">{{ status.made?.flagged.length }} flagged</span>
+      <button class="primary" :disabled="busy || errors > 0" :title="errors ? 'fix the lint errors first' : 'render every chapter that is ready'" @click="run">
+        Run · {{ status?.made?.render_minutes ?? 0 }} min
+      </button>
     </footer>
   </main>
 </template>
@@ -348,6 +297,12 @@ onBeforeUnmount(() => clearInterval(statusPoll))
 .fail {
   color: var(--fail);
 }
+.warn {
+  color: var(--warn);
+}
+.pad {
+  padding: 0 var(--space-2);
+}
 
 .project {
   display: grid;
@@ -356,15 +311,32 @@ onBeforeUnmount(() => clearInterval(statusPoll))
   height: calc(100dvh - 56px);
   min-height: 0;
 }
-.activity {
-  grid-column: 1 / -1;
-  border-top: 1px solid var(--line);
-  padding: 6px var(--space-2);
-  font-size: var(--text-xs);
+.tabs {
+  display: none;
+}
+.pane-head {
   display: flex;
-  gap: var(--space-3);
-  overflow-x: auto;
-  white-space: nowrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+  min-height: 40px;
+}
+.filter {
+  margin-left: auto;
+  font-size: var(--text-xs);
+}
+.files {
+  border-right: 1px solid var(--line);
+  overflow: auto;
+  min-height: 0;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
 }
 .actions {
   margin-left: auto;
@@ -375,132 +347,22 @@ onBeforeUnmount(() => clearInterval(statusPoll))
 .actions button {
   padding: 3px 10px;
 }
-.tabs {
-  display: none;
-}
-.pane-head {
+.activity {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding: 6px var(--space-2);
+  font-size: var(--text-xs);
   display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
-  padding: var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-sm);
-  min-height: 36px;
-}
-.files {
-  border-right: 1px solid var(--line);
-  overflow: auto;
-  min-height: 0;
-}
-.tree {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-1) 0;
-  font-size: var(--text-sm);
-}
-.tree li {
-  display: flex;
+  gap: var(--space-3);
   align-items: center;
-  gap: 4px;
-  padding-right: var(--space-1);
+  overflow-x: auto;
   white-space: nowrap;
 }
-.tree li.here {
-  background: var(--raised);
+.activity .spacer {
+  flex: 1;
 }
-.tree a {
-  color: var(--text);
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fold {
-  width: 16px;
-  padding: 0;
-  border: 0;
-  flex-shrink: 0;
-  text-align: center;
-}
-.dots {
-  display: inline-flex;
-  gap: 3px;
-  margin-left: auto;
-}
-.dots i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  border: 1px solid var(--dim);
-}
-.dots i.on {
-  background: var(--done);
-  border-color: var(--done);
-}
-.count {
-  margin-left: auto;
-  color: var(--fail);
-  font-size: var(--text-xs);
-}
-.dots + .count {
-  margin-left: 4px;
-}
-.editor {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: auto;
-}
-.source {
-  margin: 0;
-  padding: var(--space-2) 0;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.line {
-  display: block;
-  padding: 0 var(--space-2) 0 52px;
-  text-indent: -44px;
-}
-.line i {
-  display: inline-block;
-  width: 36px;
-  margin-right: 8px;
-  text-align: right;
-  color: var(--dim);
-  font-style: normal;
-  text-indent: 0;
-}
-.line.error {
-  background: var(--fail-back);
-}
-.line.warning {
-  background: var(--warn-back);
-}
-.problems {
-  border-top: 1px solid var(--line);
-  margin: 0;
-  padding: var(--space-2);
-  list-style: none;
-  font-size: var(--text-sm);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.problems .error strong {
-  color: var(--fail);
-}
-.problems .warning strong {
-  color: var(--warn);
-}
-.media {
-  padding: var(--space-2);
-}
-.media img,
-.media video {
-  max-width: 100%;
-  max-height: 70vh;
+.activity button {
+  padding: 3px 12px;
 }
 
 @media (max-width: 760px) {

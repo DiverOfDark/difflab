@@ -202,9 +202,12 @@ def _member(base: Path, folder: str, directory: Path) -> tuple[Member, list[form
     relative = f"{folder}/{directory.name}"
     problems: list[formats.Problem] = []
     texts = sorted(directory.glob(f"*.{kind_folder}.md"))
-    if len(texts) != 1:
-        problems.append(formats.Problem(formats.ERROR, "member", f"{relative} holds exactly one *.{kind_folder}.md, "
+    if len(texts) > 1:
+        problems.append(formats.Problem(formats.ERROR, "member", f"{relative} holds one *.{kind_folder}.md, "
                                         f"not {len(texts)}", relative, 0))  # fmt: skip
+    elif not texts:
+        said = f"{relative} has no {directory.name}.{kind_folder}.md yet: a draft writes it from its photos"
+        problems.append(formats.Problem(formats.WARNING, "member", said, relative, 0))
     if texts:
         path = f"{relative}/{texts[0].name}"
         parsed, found = formats.read_member(texts[0].read_text(), path, kind_folder)

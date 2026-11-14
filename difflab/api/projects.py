@@ -6,10 +6,10 @@ import re
 import shutil
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
+from difflab.project import build, files, formats, layout, load, status
 from difflab.project import draft as drafting
-from difflab.project import files, formats, layout, load, status
 
 router = APIRouter(prefix="/api/projects")
 
@@ -88,11 +88,15 @@ def version(slug: str) -> dict[str, str]:
 def tree(slug: str) -> dict[str, Any]:
     _guarded(slug)
     counted = status.counts(slug)
+    states = {path: t["state"] for path, t in status.made(slug)["targets"].items()}
     nodes = [
-        {"path": n.path, "type": n.type, "size": n.size, "mtime": n.mtime, "problems": counted.get(n.path, 0)}
+        {"path": n.path, "type": n.type, "size": n.size, "mtime": n.mtime, "problems": counted.get(n.path, 0),
+         "state": states.get(n.path, "")}
         for n in files.walk(slug)
-    ]
-    return {"version": files.version(slug), "nodes": nodes}
+    ]  # fmt: skip
+    present = {n["path"] for n in nodes}
+    missing = [{"path": p, "state": s} for p, s in states.items() if p not in present]
+    return {"version": files.version(slug), "nodes": nodes, "missing": missing}
 
 
 @router.get("/{slug}/file")
@@ -146,7 +150,142 @@ def model(slug: str) -> dict[str, Any]:
 @router.get("/{slug}/status")
 def read_status(slug: str, path: str = "") -> dict[str, Any]:
     _guarded(slug)
-    return {**status.status(slug, path), "runs": drafting.runs(slug)}
+    return {**status.status(slug, path), "runs": drafting.runs(slug), "made": status.made(slug)}
+
+
+def _refused(error: Exception) -> HTTPException:
+    if isinstance(error, files.Changed):
+        return HTTPException(409, str(error))
+    if isinstance(error, LookupError | FileNotFoundError):
+        return HTTPException(404, str(error))
+    return HTTPException(400, str(error))
+
+
+@router.put("/{slug}/file")
+def write_file(slug: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`text` as the Source view has it, `base` the sha it was read at: refused with 409 when the file moved since."""
+    _guarded(slug)
+    try:
+        sha = files.write_text(slug, path, str(body.get("text") or ""), files.step_id("person"), "person",
+                               body.get("base"))  # fmt: skip
+    except (files.Changed, layout.OutsideProject, ValueError) as error:
+        raise _refused(error) from error
+    _, linted, _ = status.checked(slug)
+    left = status.made(slug)
+    stale = [t for t in left["left"] if t["state"] == "stale"]
+    return {"sha": sha, "problems": [p.data() for p in linted.of(path)], "stale": stale}
+
+
+@router.post("/{slug}/upload")
+async def upload(slug: str, path: str, request: Request) -> dict[str, Any]:
+    """Files dropped on a folder, into it."""
+    _guarded(slug)
+    form = await request.form()
+    step = files.step_id("person")
+    placed = []
+    for item in form.getlist("files"):
+        name = getattr(item, "filename", "") or ""
+        if not name or "/" in name or name.startswith("."):
+            raise HTTPException(400, f"{name!r} is not a file name")
+        data = await item.read()  # type: ignore[union-attr]
+        target = f"{path.strip('/')}/{name}" if path.strip("/") else name
+        try:
+            files.write_bytes(slug, target, data, step, "person")
+        except layout.OutsideProject as error:
+            raise _refused(error) from error
+        placed.append(target)
+    return {"placed": placed}
+
+
+@router.post("/{slug}/move")
+def move(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    _guarded(slug)
+    try:
+        files.move(slug, str(body.get("from") or ""), str(body.get("to") or ""), files.step_id("person"), "person")
+    except (OSError, layout.OutsideProject) as error:
+        raise _refused(error) from error
+    return {"moved": body.get("to")}
+
+
+@router.delete("/{slug}/file")
+def delete_file(slug: str, path: str) -> dict[str, Any]:
+    _guarded(slug)
+    try:
+        files.delete(slug, path, files.step_id("person"), "person")
+    except (OSError, layout.OutsideProject) as error:
+        raise _refused(error) from error
+    return {"deleted": path}
+
+
+@router.post("/{slug}/make")
+def make(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """The page's own make is the person's: a stop is the button press."""
+    _guarded(slug)
+    try:
+        made = build.make(slug, [str(p) for p in body.get("paths") or [""]], body.get("what") or None,
+                          bool(body.get("fresh")), "person", allowed=True)  # fmt: skip
+    except (LookupError, ValueError) as error:
+        raise _refused(error) from error
+    return made.data()
+
+
+@router.post("/{slug}/run")
+def run(slug: str) -> dict[str, Any]:
+    """The person's Run: clips, joins and the film for every chapter that is ready; one that is not says why."""
+    _guarded(slug)
+    from difflab.project.book import FolderBook
+
+    FolderBook(slug).notes(run=True)
+    project = load.read(slug)
+    runs: list[str] = []
+    refused: dict[str, str] = {}
+    for chapter in project.chapters:
+        try:
+            runs += build.make(slug, [chapter.path], "film", asked_by="person", allowed=True).runs
+        except (LookupError, ValueError) as error:
+            refused[chapter.stem] = str(error)
+    return {"runs": runs, "refused": refused}
+
+
+@router.post("/{slug}/describe")
+def describe(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """What each unplaced photo shows and who it likely is, into inbox/index.md."""
+    _guarded(slug)
+    try:
+        return {"run": build.describe(slug, str(body.get("path") or "inbox"))}
+    except (ValueError, layout.OutsideProject) as error:
+        raise _refused(error) from error
+
+
+@router.post("/{slug}/approve")
+def approve(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    _guarded(slug)
+    try:
+        return {"approved": build.approve(slug, [str(p) for p in body.get("paths") or []], "person")}
+    except LookupError as error:
+        raise _refused(error) from error
+
+
+@router.get("/{slug}/history")
+def history(slug: str, path: str = "") -> list[dict[str, Any]]:
+    _guarded(slug)
+    return files.history(slug, path)
+
+
+@router.get("/{slug}/version-of")
+def version_of(slug: str, step: str, path: str) -> dict[str, Any]:
+    _guarded(slug)
+    return {"text": files.version_of(slug, step, path)}
+
+
+@router.post("/{slug}/undo")
+def undo(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`step`, and with `path` only that file as it was before the step."""
+    _guarded(slug)
+    try:
+        return {"restored": files.undo(slug, str(body.get("step") or ""), str(body.get("path") or ""))}
+    except LookupError as error:
+        raise _refused(error) from error
 
 
 @router.post("/{slug}/draft")
