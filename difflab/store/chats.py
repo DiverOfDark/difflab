@@ -12,6 +12,9 @@ USER, ASSISTANT, TOOL = "user", "assistant", "tool"
 QUEUED, WRITING, DONE, STOPPED, FAILED = "queued", "writing", "done", "stopped", "failed"
 PENDING = (QUEUED, WRITING)
 ASKING = "asking"  # a tool call that waits for the person to allow it
+CHAT_FIELDS = (
+    "title", "system", "summary", "summary_through", "compact_next", "effort", "think_tokens", "keep_thinking",
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -25,6 +28,9 @@ class Chat:
     summary_through: int
     compact_next: bool
     project: str | None = None  # the project folder whose agent this is
+    effort: str = "low"
+    think_tokens: int = 4096
+    keep_thinking: bool = True
 
     @classmethod
     def of(cls, row: sqlite3.Row) -> Chat:
@@ -38,6 +44,9 @@ class Chat:
             row["summary_through"],
             bool(row["compact_next"]),
             row["project"] if "project" in row.keys() else None,  # noqa: SIM118 - a Row is not a dict
+            row["effort"],
+            row["think_tokens"],
+            bool(row["keep_thinking"]),
         )
 
 
@@ -127,7 +136,7 @@ def chats(connection: sqlite3.Connection, project: str | None = None) -> list[Ch
 
 def update_chat(connection: sqlite3.Connection, chat_id: int, **fields: str | int | None) -> None:
     for name, value in fields.items():
-        if name not in ("title", "system", "summary", "summary_through", "compact_next"):
+        if name not in CHAT_FIELDS:
             raise ValueError(f"a chat has no {name}")
         connection.execute(f"UPDATE chats SET {name} = ? WHERE id = ?", (value, chat_id))
 

@@ -70,6 +70,9 @@ def one(chat_id: int) -> dict[str, Any] | None:
         "summary": found.summary,
         "summary_through": found.summary_through,
         "compact_next": found.compact_next,
+        "effort": found.effort,
+        "think_tokens": found.think_tokens,
+        "keep_thinking": found.keep_thinking,
         "context": {
             "used": next((m.tokens for m in reversed(said) if m.tokens and m.id > found.summary_through), 0),
             "total": config.VLM_CONTEXT_TOKENS,
@@ -95,11 +98,25 @@ def _steps(found: chats.Chat) -> dict[str, dict[str, Any]]:
     return {reply: {"step": step, "files": kept[step]} for reply, step in steps.items() if step in kept}
 
 
+EFFORTS = ("", "low", "medium", "xhigh")  # the template's three; '' does not think
+THINK_TOKENS = (512, 32768)
+
+
 def update(chat_id: int, fields: dict[str, Any]) -> dict[str, Any]:
+    changes: dict[str, str | int] = {name: str(fields[name]) for name in ("title", "system") if name in fields}
+    if "effort" in fields:
+        if fields["effort"] not in EFFORTS:
+            raise ValueError(f"effort {fields['effort']!r}: one of {', '.join(map(repr, EFFORTS))}")
+        changes["effort"] = fields["effort"]
+    if "think_tokens" in fields:
+        tokens = int(fields["think_tokens"])
+        if not THINK_TOKENS[0] <= tokens <= THINK_TOKENS[1]:
+            raise ValueError(f"thinking budget {tokens}: between {THINK_TOKENS[0]} and {THINK_TOKENS[1]} tokens")
+        changes["think_tokens"] = tokens
+    if "keep_thinking" in fields:
+        changes["keep_thinking"] = int(bool(fields["keep_thinking"]))
     with store.connect() as connection:
-        chats.update_chat(
-            connection, chat_id, **{name: str(fields[name]) for name in ("title", "system") if name in fields}
-        )
+        chats.update_chat(connection, chat_id, **changes)
     return _found(chat_id)
 
 

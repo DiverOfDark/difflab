@@ -172,18 +172,21 @@ class Exl3VL:
         tools: Sequence[dict[str, Any]] = (),
         usage: dict[str, int] | None = None,
         kept: bool = False,
+        think_tokens: int = config.VLM_THINK_TOKENS,
+        keep_thinking: bool = True,
     ) -> str:
         """`ask` over a whole conversation; `heard` is handed the thought and the answer so far as they arrive.
         `numbered` announces pictures even when there is one, so a conversation's prompt does not change under
         the cache once a second arrives; unset, only several are. `effort=None` answers without thinking.
         `tools` are OpenAI function definitions, called in the template's own `<tool_call>` markup; `usage`
         is filled with the prompt's and the answer's token counts. `kept` writes the whole prompt to disk, for
-        a conversation that goes on after something else has had the card."""
+        a conversation that goes on after something else has had the card. `keep_thinking=False` drops the thought
+        of every answer before the person's newest message."""
 
         def asked() -> str:
             return self._chat(
                 turns, max_new_tokens, temperature, top_p, top_k, seed, system, title, echo, as_json, schema,
-                steady, heard, numbered, effort, tools, usage, kept,
+                steady, heard, numbered, effort, tools, usage, kept, think_tokens, keep_thinking,
             )  # fmt: skip
 
         try:
@@ -216,6 +219,8 @@ class Exl3VL:
         tools: Sequence[dict[str, Any]],
         usage: dict[str, int] | None,
         kept: bool,
+        think_tokens: int,
+        keep_thinking: bool,
     ) -> str:
         parts = self.load()
         shown = [part for turn in turns for part in turn.said if isinstance(part, Image.Image)]
@@ -238,6 +243,7 @@ class Exl3VL:
             tokenize=False,
             add_generation_prompt=True,
             enable_thinking=effort is not None,
+            preserve_thinking=keep_thinking,
             **({"reasoning_effort": effort} if effort else {}),
             add_vision_id=len(shown) > 1 if numbered is None else numbered,
         )
@@ -318,7 +324,7 @@ class Exl3VL:
         # The generator refuses a job unless its prompt and `max_new_tokens` both fit in the cache's pages, the
         # MTP draft's page included, and the answer's prompt carries the thought: a 108k-token chat prompt under
         # an 8,192 cap asked for 455 of 432 pages, and with room for the answer alone, 443 once it had thought.
-        answers = max_new_tokens + (config.VLM_THINK_TOKENS if effort else 0)
+        answers = max_new_tokens + (think_tokens if effort else 0)
         held = config.VLM_CONTEXT_TOKENS - answers - PAGE_SIZE
         if ids.shape[-1] > held:
             raise ValueError(
@@ -348,7 +354,7 @@ class Exl3VL:
 
             thought = ""
             if effort:
-                thought = run(prompt, config.VLM_THINK_TOKENS, [*parts["stops"], parts["thought"]], None, thinking)
+                thought = run(prompt, think_tokens, [*parts["stops"], parts["thought"]], None, thinking)
                 # Closed here whether the model closed it or the budget ran out, so the answer always has its own cap.
                 prompt += f"{thought.strip()}\n</think>\n\n"
             shape = [LLGuidanceFilter(tokenizer, eos_after_completed=True, json_schema=masked)] if as_json else None

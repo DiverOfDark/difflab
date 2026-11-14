@@ -375,6 +375,13 @@ async function rename(event: Event) {
   if (found) show(found)
 }
 
+async function setThinking(body: { effort?: Chat['effort']; think_tokens?: number; keep_thinking?: boolean }) {
+  if (!chat.value) return
+  const id = chat.value.id
+  const found = await act(() => patchChat(id, body))
+  if (found) show(found)
+}
+
 async function setSystem(event: Event) {
   if (!chat.value) return
   const system = (event.target as HTMLTextAreaElement).value.trim()
@@ -435,6 +442,30 @@ function waiting(message: ChatMessage): string {
           <summary class="label">system prompt{{ chat.system ? ' · own' : '' }}</summary>
           <textarea v-model="systemDraft" rows="5" @change="setSystem" />
           <p class="muted hint">Applies from the next reply. Clear it, or put the default back, to follow the default.</p>
+        </details>
+        <details class="system thinking">
+          <summary class="label">thinking · {{ chat.effort || 'off' }}{{ chat.effort ? ` · ${thousands(chat.think_tokens)}` : '' }}{{ chat.effort && !chat.keep_thinking ? ' · dropped after each turn' : '' }}</summary>
+          <div class="knobs">
+            <label>effort
+              <select :value="chat.effort" :disabled="busy" @change="setThinking({ effort: ($event.target as HTMLSelectElement).value as Chat['effort'] })">
+                <option value="">off</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="xhigh">xhigh</option>
+              </select>
+            </label>
+            <label>budget
+              <input type="number" min="512" max="32768" step="512" :value="chat.think_tokens" :disabled="busy || !chat.effort"
+                     @change="setThinking({ think_tokens: Number(($event.target as HTMLInputElement).value) })" /> tokens
+            </label>
+            <label><input type="checkbox" :checked="chat.keep_thinking" :disabled="busy || !chat.effort"
+                          @change="setThinking({ keep_thinking: ($event.target as HTMLInputElement).checked })" /> keep past thinking</label>
+          </div>
+          <p class="muted hint">
+            Applies from the next reply. Changing the effort rewrites the system prompt, so the next reply reads the whole chat again.
+            Without past thinking, a finished turn's thought leaves the prompt once you send the next message; the budget is held out
+            of the context on every reply.
+          </p>
         </details>
       </header>
 
@@ -780,6 +811,19 @@ function waiting(message: ChatMessage): string {
 .system textarea {
   margin-top: var(--space-1);
   font-size: var(--text-sm);
+}
+
+.knobs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.knobs input[type='number'] {
+  width: 7em;
 }
 
 .hint {

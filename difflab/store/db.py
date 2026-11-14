@@ -574,6 +574,13 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE chats ADD COLUMN project TEXT",
         "CREATE INDEX runs_by_project ON runs(project)",
     ),
+    # How a chat's replies think. `effort` '' answers without thinking; `keep_thinking` 0 drops each finished
+    # turn's thought from the prompt, as the template's `preserve_thinking=False` does.
+    (
+        "ALTER TABLE chats ADD COLUMN effort TEXT NOT NULL DEFAULT 'low'",
+        "ALTER TABLE chats ADD COLUMN think_tokens INTEGER NOT NULL DEFAULT 4096",
+        "ALTER TABLE chats ADD COLUMN keep_thinking INTEGER NOT NULL DEFAULT 1",
+    ),
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)
