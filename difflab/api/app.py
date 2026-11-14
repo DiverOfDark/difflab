@@ -862,9 +862,21 @@ def delete_chat(chat_id: int) -> dict[str, Any]:
 
 @app.post("/api/chats/{chat_id}/messages")
 async def say_in_chat(chat_id: int, request: Request) -> dict[str, Any]:
-    """`text` and `media` (uploaded paths); the reply is queued, and written into the chat as it arrives."""
+    """`text` and `media` (uploaded paths); the reply is queued, and written into the chat as it arrives. With
+    `queue`, a chat still working keeps the message and says it when it is done."""
     body = await request.json()
-    return _chatting(lambda: chats.say(chat_id, str(body.get("text", "")), [str(m) for m in body.get("media") or []]))
+    media = [str(m) for m in body.get("media") or []]
+    return _chatting(lambda: chats.say(chat_id, str(body.get("text", "")), media, bool(body.get("queue"))))
+
+
+@app.post("/api/chats/{chat_id}/queued/send")
+def chat_send_queued(chat_id: int) -> dict[str, Any]:
+    return _chatting(lambda: chats.send_queued(chat_id))
+
+
+@app.delete("/api/chats/{chat_id}/queued/{queued_id}")
+def chat_unqueue(chat_id: int, queued_id: int) -> dict[str, Any]:
+    return _chatting(lambda: chats.unqueue(chat_id, queued_id))
 
 
 @app.post("/api/chats/{chat_id}/again")

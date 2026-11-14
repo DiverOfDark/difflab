@@ -65,6 +65,8 @@ def after_reply(message_id: int, offered: list[dict[str, Any]]) -> None:
         return
     words, made = exl3vl.tool_calls(answer.text, offered)
     if not made:
+        with store.connect() as connection, store.transaction(connection):
+            deliver(connection, answer.chat_id)
         return
     calls = [{"id": f"call_{uuid.uuid4().hex[:12]}", **call} for call in made]
     with store.connect() as connection, store.transaction(connection):
@@ -113,6 +115,24 @@ def decline(connection: sqlite3.Connection, chat_id: int) -> None:
     for message in chats.messages(connection, chat_id):
         if message.role == chats.TOOL and message.state == chats.ASKING:
             chats.write(connection, message.id, state=chats.DONE, text=DECLINED)
+
+
+def deliver(connection: sqlite3.Connection, chat_id: int) -> bool:
+    """What the person queued while the chat worked, said and answered now that it has stopped on its own. A chat
+    stopped or failed keeps them queued. Inside the caller's transaction."""
+    if any(one.state in (*chats.PENDING, chats.ASKING) for one in chats.messages(connection, chat_id)):
+        return False
+    if not chats.say_queued(connection, chat_id):
+        return False
+    _answer(connection, chat_id)
+    return True
+
+
+def _answer(connection: sqlite3.Connection, chat_id: int) -> None:
+    chat = chats.chat(connection, chat_id)
+    assert chat is not None
+    answer = chats.add_message(connection, chat_id, chats.ASSISTANT, state=chats.QUEUED)
+    chats.write(connection, answer.id, run_id=queue.enqueue_chat(connection, answer.id, chat.title))
 
 
 # --- one call --------------------------------------------------------------------------------------
@@ -239,11 +259,9 @@ def _next(chat_id: int) -> None:
         repeated = sorted({one.calls[0]["name"] for one in after if one.text == REPEATED})
         if repeated:
             chats.add_message(connection, chat_id, chats.ASSISTANT, STOPPED_REPEAT.format(", ".join(repeated)))
+            deliver(connection, chat_id)
             return
-        chat = chats.chat(connection, chat_id)
-        assert chat is not None
-        answer = chats.add_message(connection, chat_id, chats.ASSISTANT, state=chats.QUEUED)
-        chats.write(connection, answer.id, run_id=queue.enqueue_chat(connection, answer.id, chat.title))
+        _answer(connection, chat_id)
 
 
 def _since_person(message: chats.Message) -> list[chats.Message]:

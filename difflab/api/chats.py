@@ -39,6 +39,7 @@ def one(chat_id: int) -> dict[str, Any] | None:
             if message.state in chats.PENDING and (message.run_id is None or runs.gone(message.run_id)):
                 chats.write(connection, message.id, state=chats.FAILED, error="the run ended without an answer")
         said = chats.messages(connection, chat_id)
+        queued = chats.queued(connection, chat_id)
     return {
         **_summary(found),
         "system": found.system,
@@ -52,6 +53,7 @@ def one(chat_id: int) -> dict[str, Any] | None:
         },
         "default_system": prompts.CHAT_SYSTEM_PROMPT,
         "messages": [message.data() for message in said],
+        "queued": [waiting.data() for waiting in queued],
     }
 
 
@@ -69,8 +71,9 @@ def delete(chat_id: int) -> None:
         chats.delete_chat(connection, chat_id)
 
 
-def say(chat_id: int, text: str, media: list[str]) -> dict[str, Any]:
-    """The person's message, and a reply to it queued."""
+def say(chat_id: int, text: str, media: list[str], queue: bool = False) -> dict[str, Any]:
+    """The person's message, and a reply to it queued. With `queue`, a chat still working keeps the message until
+    it is done, where it would otherwise refuse it."""
     text = text.strip()
     if not text and not media:
         raise ValueError("say something, or attach something")
@@ -78,14 +81,36 @@ def say(chat_id: int, text: str, media: list[str]) -> dict[str, Any]:
     missing = [path.name for path in files if not path.is_file()]
     if missing:
         raise ValueError(f"no such file: {', '.join(missing)}")
+    paths = [str(path) for path in files]
     with store.connect() as connection, store.transaction(connection):
+        kept = queue and _working(connection, chat_id)
+        if kept:
+            chats.queue(connection, chat_id, text, paths)
+        else:
+            harness.decline(connection, chat_id)
+            found = _open(connection, chat_id)
+            chats.say_queued(connection, chat_id)
+            chats.add_message(connection, chat_id, chats.USER, text, paths)
+            if not found.title:
+                title = " ".join(text.split()[:TITLE_WORDS]) or files[0].name
+                chats.update_chat(connection, chat_id, title=title)
+    return _found(chat_id) if kept else _answer(chat_id)
+
+
+def unqueue(chat_id: int, queued_id: int) -> dict[str, Any]:
+    with store.connect() as connection:
+        chats.unqueue(connection, chat_id, queued_id)
+    return _found(chat_id)
+
+
+def send_queued(chat_id: int) -> dict[str, Any]:
+    """The queued messages said now, for a chat that was stopped or failed with them still waiting."""
+    with store.connect() as connection, store.transaction(connection):
+        _open(connection, chat_id)
         harness.decline(connection, chat_id)
-        found = _open(connection, chat_id)
-        chats.add_message(connection, chat_id, chats.USER, text, [str(path) for path in files])
-        if not found.title:
-            title = " ".join(text.split()[:TITLE_WORDS]) or files[0].name
-            chats.update_chat(connection, chat_id, title=title)
-    return _answer(chat_id)
+        if not harness.deliver(connection, chat_id):
+            raise ValueError("nothing is queued")
+    return _found(chat_id)
 
 
 def again(chat_id: int) -> dict[str, Any]:
@@ -146,9 +171,13 @@ def _open(connection: sqlite3.Connection, chat_id: int) -> chats.Chat:
     found = chats.chat(connection, chat_id)
     if found is None:
         raise LookupError("no such chat")
-    if any(one.state in chats.PENDING for one in chats.messages(connection, chat_id)):
+    if _working(connection, chat_id):
         raise ValueError("a reply is still being written: stop it first")
     return found
+
+
+def _working(connection: sqlite3.Connection, chat_id: int) -> bool:
+    return any(one.state in chats.PENDING for one in chats.messages(connection, chat_id))
 
 
 def _found(chat_id: int) -> dict[str, Any]:

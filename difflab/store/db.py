@@ -553,6 +553,20 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE chats ADD COLUMN compact_next INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE chat_messages ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0",
     ),
+    # What the person said while a chat worked. Not `chat_messages` rows: those are ordered by id, and one written
+    # now would sit before the tool calls and answers the turn in flight has still to add.
+    (
+        """
+        CREATE TABLE chat_queued (
+            id         INTEGER PRIMARY KEY,
+            chat_id    INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+            text       TEXT    NOT NULL DEFAULT '',
+            media      TEXT    NOT NULL DEFAULT '[]',
+            created_at REAL    NOT NULL
+        )
+        """,
+        "CREATE INDEX chat_queued_by_chat ON chat_queued(chat_id, id)",
+    ),
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)
