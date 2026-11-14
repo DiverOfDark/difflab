@@ -32,6 +32,8 @@ LOOK = {
     "summary, or any a tool returned.",
     "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
 }
+READING = ("status", "tree", "read", "find", "look")  # a project's: asked again once its files have changed
+WRITING = ("write", "edit", "move", "delete", "make", "draft", "approve", "check", "cut_reference")
 SAME_MOST = 2  # runs of one call, its tool and arguments alike, after a message from the person; `run` follows freely
 REPEATED = f"Not run: the same call, arguments and all, was already made {SAME_MOST} times since the person spoke."
 STOPPED_REPEAT = "*Stopped: {} was asked for again with the same arguments. Say how to go on.*"
@@ -154,6 +156,10 @@ def _run(message: chats.Message, allowed: bool = False) -> None:
     call = message.calls[0]
     name, given = call["name"], dict(call["arguments"])
     earlier = [one for one in _since_person(message) if _same(one, message) and one.text != REPEATED]
+    if name in READING and earlier:
+        # A look again after a write is a new question: the folder it reads has moved since.
+        wrote = [one.id for one in _since_person(message) if one.calls[0]["name"] in WRITING and one.id > earlier[-1].id]
+        earlier = [] if wrote else earlier
     if name != "run" and len(earlier) >= SAME_MOST:
         _write(message.id, state=chats.DONE, text=REPEATED)
         return
