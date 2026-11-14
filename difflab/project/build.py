@@ -237,8 +237,10 @@ def _stops(plan: Plan, chosen: list[Target], fresh: bool, seconds: float, allowe
                 raise Stop("bible", f"the bible waits for the person's approval: {', '.join(waiting[:6])}", seconds)
 
 
-def _order(target: Target) -> int:
-    return {"reference": 0, "plate": 1, "look": 2, "keyframe": 3, "clip": 4, "chapter": 5, "film": 6}[target.kind]
+def _order(target: Target) -> tuple[int, str, str]:
+    """Pictures before clips; clips in film order, so each is queued before the one that continues it."""
+    rank = {"reference": 0, "plate": 1, "look": 2, "keyframe": 3, "clip": 4, "chapter": 5, "film": 6}[target.kind]
+    return rank, target.chapter, target.shot or target.path
 
 
 def _queue(plan: Plan, chosen: list[Target], made: Made, asked_by: str, fresh: bool) -> None:
