@@ -275,6 +275,11 @@ def run(slug: str) -> dict[str, Any]:
             runs += build.make(slug, [chapter.path], "film", asked_by="person", allowed=True).runs
         except (LookupError, ValueError) as error:
             refused[chapter.stem] = str(error)
+    if not refused:
+        try:
+            runs += build.make(slug, ["film/film.mp4"], asked_by="person", allowed=True).runs
+        except (LookupError, ValueError) as error:
+            refused["film"] = str(error)
     return {"runs": runs, "refused": refused}
 
 
