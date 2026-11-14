@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+from difflab.project import draft as drafting
 from difflab.project import files, formats, layout, load, status
 
 router = APIRouter(prefix="/api/projects")
@@ -145,4 +146,18 @@ def model(slug: str) -> dict[str, Any]:
 @router.get("/{slug}/status")
 def read_status(slug: str, path: str = "") -> dict[str, Any]:
     _guarded(slug)
-    return status.status(slug, path)
+    return {**status.status(slug, path), "runs": drafting.runs(slug)}
+
+
+@router.post("/{slug}/draft")
+def draft(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`what` of idea, bible or shots; `chapter` a plot stem, or every chapter."""
+    _guarded(slug)
+    try:
+        runs = drafting.draft(
+            slug, str(body.get("what") or ""), body.get("chapter") or None, str(body.get("feedback") or ""),
+            bool(body.get("fresh")),
+        )  # fmt: skip
+    except (LookupError, ValueError) as error:
+        raise HTTPException(400, str(error)) from error
+    return {"runs": runs}

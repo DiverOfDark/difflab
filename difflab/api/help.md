@@ -133,6 +133,23 @@ In the page:
    A red number is how many problems a file or folder has.
 3. Click a file to read it. Lines with a problem are marked, and the problems are listed under the text with their line.
 
+# Draft a project with the planner
+Have the planner write the bible and the shots as files, and what an edit does to the next draft.
+
+The planner is the Production page's own: it reads the plot files and the photographs in each member's `photos/`
+folder (and any in `inbox/`), and writes members, their reference pictures cut from the photographs, their cards,
+each chapter's shots and the looks they start. A draft needs at least one photograph: chapter 1 opens on it.
+
+In the page:
+1. Open `project.md` → **Draft bible** for the cast, references and cards alone, or **Draft all shots** for every chapter.
+2. Open a plot or a chapter's folder under `shots/` → **Draft shots** for that chapter.
+3. Tick **fresh** to have the planner answer again instead of reusing what it answered for the same inputs.
+4. The bar at the bottom follows the draft's runs; the tree reloads when they end.
+
+A file the planner wrote is its own until someone changes it. Edit a shot, a card or a look and the next draft leaves
+that file as it is and rewrites the rest; delete your edit to let the planner write it again. A draft with nothing
+changed asks the VLM nothing and writes nothing.
+
 A shot's caption is compiled from its plan every time the folder changes; a `## Prompt` section written by hand is used
 as the caption instead. The checks are the planner's own: timing, carries, one main beat, closings, crowd, camera, the
 writer's rules on each beat and the caption's labels and length.

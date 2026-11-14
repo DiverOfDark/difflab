@@ -1029,6 +1029,7 @@ export interface ProjectStatus {
   errors: number
   warnings: number
   problems: ProjectProblem[]
+  runs: { id: string; title: string; state: string; done: number; total: number; now: string }[]
 }
 
 const projectUrl = (slug: string, rest = '') => `/api/projects/${encodeURIComponent(slug)}${rest}`
@@ -1039,5 +1040,7 @@ export const projectTree = (slug: string) => json<{ version: string; nodes: Proj
 export const projectFile = (slug: string, path: string) => json<ProjectFile>(projectUrl(slug, `/file?path=${encodeURIComponent(path)}`))
 export const projectStatus = (slug: string, path = '') =>
   json<ProjectStatus>(projectUrl(slug, `/status${path ? `?path=${encodeURIComponent(path)}` : ''}`))
+export const draftProject = (slug: string, what: 'idea' | 'bible' | 'shots', chapter = '', fresh = false, feedback = '') =>
+  json<{ runs: string[] }>(projectUrl(slug, '/draft'), post({ what, chapter, fresh, feedback }))
 /** A project file as the server serves it, for an <img> or a <video>. */
 export const projectMedia = (slug: string, path: string) => `/output/projects/${slug}/${path.split('/').map(encodeURIComponent).join('/')}`
