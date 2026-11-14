@@ -567,6 +567,13 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         """,
         "CREATE INDEX chat_queued_by_chat ON chat_queued(chat_id, id)",
     ),
+    # A project's runs and jobs: whose folder, and the path a job makes. Projects keep no rows of their own.
+    (
+        "ALTER TABLE runs ADD COLUMN project TEXT",
+        "ALTER TABLE jobs ADD COLUMN for_path TEXT",
+        "ALTER TABLE chats ADD COLUMN project TEXT",
+        "CREATE INDEX runs_by_project ON runs(project)",
+    ),
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)

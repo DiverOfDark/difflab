@@ -69,6 +69,7 @@ class Run:
     ended_at: float | None
     error: str
     pid: int | None
+    project: str | None = None
 
     @property
     def settled(self) -> bool:
@@ -99,6 +100,7 @@ class Run:
             ended_at=_maybe_number(row["ended_at"]),
             error=_text(row["error"]),
             pid=_whole(row["pid"]),
+            project=_text(row["project"]) or None if "project" in row.keys() else None,  # noqa: SIM118 - a Row is not a dict
         )
 
 
@@ -122,6 +124,7 @@ class Job:
     started_at: float | None
     ended_at: float | None
     error: str
+    for_path: str | None = None
 
     @property
     def settled(self) -> bool:
@@ -157,6 +160,7 @@ class Job:
             started_at=_maybe_number(row["started_at"]),
             ended_at=_maybe_number(row["ended_at"]),
             error=_text(row["error"]),
+            for_path=_text(row["for_path"]) or None if "for_path" in row.keys() else None,  # noqa: SIM118 - a Row is not a dict
         )
 
 

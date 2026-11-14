@@ -998,6 +998,18 @@ export interface ProjectNode {
   size: number
   mtime: number
   problems: number
+  /** A made thing's: missing, queued, running, made, flagged, approved, stale, failed, given; '' for the rest. */
+  state: string
+}
+
+export interface ProjectTarget {
+  path: string
+  kind: string
+  state: string
+  chapter: string
+  shot: string
+  member: string
+  blocked: string
 }
 
 export interface ProjectProblem {
@@ -1030,13 +1042,44 @@ export interface ProjectStatus {
   warnings: number
   problems: ProjectProblem[]
   runs: { id: string; title: string; state: string; done: number; total: number; now: string }[]
+  made: {
+    targets: Record<string, ProjectTarget>
+    counts: Record<string, number>
+    left: ProjectTarget[]
+    flagged: string[]
+    render_minutes: number
+    run: boolean
+  }
+}
+
+export interface MadeAnswer {
+  runs: string[]
+  jobs: number
+  minutes: number
+  queued: string[]
+  waiting: string[]
 }
 
 const projectUrl = (slug: string, rest = '') => `/api/projects/${encodeURIComponent(slug)}${rest}`
 export const listProjects = () => json<ProjectSummary[]>('/api/projects')
 export const createProject = (title: string, idea = '') => json<{ slug: string; title: string }>('/api/projects', post({ title, idea }))
 export const projectVersion = (slug: string) => json<{ version: string }>(projectUrl(slug, '/version'))
-export const projectTree = (slug: string) => json<{ version: string; nodes: ProjectNode[] }>(projectUrl(slug, '/tree'))
+export const projectTree = (slug: string) =>
+  json<{ version: string; nodes: ProjectNode[]; missing: { path: string; state: string }[] }>(projectUrl(slug, '/tree'))
+export const saveProjectFile = (slug: string, path: string, text: string, base: string) =>
+  json<{ sha: string; problems: ProjectProblem[]; stale: ProjectTarget[] }>(
+    projectUrl(slug, `/file?path=${encodeURIComponent(path)}`),
+    send('PUT', { text, base }),
+  )
+export const makeProject = (slug: string, paths: string[], what = '', fresh = false) =>
+  json<MadeAnswer>(projectUrl(slug, '/make'), post({ paths, what: what || null, fresh }))
+export const runProject = (slug: string) => json<{ runs: string[]; refused: Record<string, string> }>(projectUrl(slug, '/run'), post({}))
+export const approveProject = (slug: string, paths: string[]) => json<{ approved: string[] }>(projectUrl(slug, '/approve'), post({ paths }))
+export async function uploadToProject(slug: string, folder: string, chosen: File[]) {
+  const form = new FormData()
+  for (const file of chosen) form.append('files', file)
+  return json<{ placed: string[] }>(projectUrl(slug, `/upload?path=${encodeURIComponent(folder)}`), { method: 'POST', body: form })
+}
 export const projectFile = (slug: string, path: string) => json<ProjectFile>(projectUrl(slug, `/file?path=${encodeURIComponent(path)}`))
 export const projectStatus = (slug: string, path = '') =>
   json<ProjectStatus>(projectUrl(slug, `/status${path ? `?path=${encodeURIComponent(path)}` : ''}`))

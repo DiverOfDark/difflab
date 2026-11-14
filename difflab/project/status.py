@@ -45,6 +45,24 @@ def status(slug: str, path: str = "") -> dict[str, Any]:
     }
 
 
+def made(slug: str) -> dict[str, Any]:
+    """Every target's state, and what is left: the worklist's making half."""
+    from difflab.project import build
+
+    plan = build.planned(slug)
+    targets = list(plan.targets.values())
+    left = [t for t in targets if t.state not in ("made", "approved", "given")]
+    clips = [t for t in targets if t.kind == "clip" and t.state not in ("made", "approved", "given", "flagged")]
+    return {
+        "targets": {t.path: t.data() for t in targets},
+        "counts": dict(Counter(t.state for t in targets)),
+        "left": [t.data() for t in left],
+        "flagged": [t.path for t in targets if t.state == "flagged"],
+        "render_minutes": round(build.estimate(clips) / 60, 1),
+        "run": bool(plan.loaded.project.notes.get("run")),
+    }
+
+
 def counts(slug: str) -> dict[str, int]:
     """Per path, how many lint problems it has: the tree's badges."""
     _, linted, _ = checked(slug)
