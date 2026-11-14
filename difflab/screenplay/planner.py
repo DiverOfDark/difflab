@@ -20,6 +20,7 @@ from difflab.core.settings import Continuity, JudgeSettings
 from difflab.models.ltx25 import config as ltx_config
 from difflab.models.minimax_h3.settings import VideoSettings
 from difflab.screenplay import assembling, compiler, looks, settings, words
+from difflab.screenplay import book as books
 from difflab.screenplay import config as knobs
 from difflab.screenplay import production as productions
 from difflab.screenplay.rows import Rows, rows_of
@@ -595,9 +596,10 @@ def plan_production(
             problems.append(f"a plan needs a length of at least {knobs.DIRECTOR_CLIP_MIN:g} seconds to fill")
         if problems:
             raise ValueError(problems[0])
+        book = books.RowsBook(production_id)
         return [
             _plan_chapter(
-                connection, production, chapters, chapter, asked_by, video, totals[chapter.position], fresh, shots
+                connection, book, production, chapters, chapter, asked_by, totals[chapter.position], fresh, shots
             )
             for chapter in (_chosen(connection, production_id, chapter_position) if shots else chapters[:1])
         ]
@@ -633,41 +635,40 @@ def _pairs(photos: list[str], manifest: dict[str, Any]) -> list[tuple[int, int]]
 
 def _plan_chapter(
     connection: Any,
+    book: books.Book,
     production: store.Production,
     chapters: list[store.Chapter],
     chapter: store.Chapter,
     asked_by: str,
-    video: VideoSettings,
     total: float,
     fresh: bool,
     shots: bool = True,
 ) -> str:
     """Every chapter's run reads every chapter for the cast, so a re-plan of one stands alone; the chapters
     already read are reused by key, and only the first run of a new production asks."""
-    production_id = production.id
+    video = book.settings("render_chunk")
+    assert isinstance(video, VideoSettings)
+    owner, scope = book.run_owner(chapter)
     manifest = production.manifest
     photos = [str(p) for p in manifest.get("photos", [])]
     labels = {str(k): dict(v) for k, v in (manifest.get("labels") or {}).items()}
     aspect = manifest.get("aspect")
     fit = manifest.get("fit") or "crop"
-    continuity, _ = settings.effective("handoff", production_id)
+    continuity = book.settings("handoff")
     assert isinstance(continuity, Continuity)
     idea = chapter.story or production.story
-    common = {"production": production_id}
+    common = book.common
     run_id = store.next_run_id(connection, datetime.now().strftime("%Y-%m-%d-%H%M%S"))
-    spec = {"production": production_id, "chapter": chapter.id, "scope": "plan", "fresh": fresh}
+    spec = {**common, "chapter": book.chapter_ref(chapter), "scope": "plan", "fresh": fresh}
     taken = {"take": time.time_ns() // 1_000_000 % 1_000_000_000} if fresh else {}
     count = len(chapters)
     title = f"{production.title} · plan" if count == 1 else f"{production.title} · plan chapter {chapter.position + 1}"
     title = title if shots else f"{production.title} · bible"
-    store.add_run(
-        connection, run_id, title=title, spec=spec, asked_by=asked_by, scope=f"plan:{chapter.id}",
-        production_id=production_id,
-    )  # fmt: skip
+    store.add_run(connection, run_id, title=title, spec=spec, asked_by=asked_by, scope=scope, production_id=owner)
 
     def add(tool: str, inputs: dict[str, Any], label: str, chosen: dict[str, Any] | None = None) -> int:
         if chosen is None:
-            chosen = settings.for_job(tool, production_id)
+            chosen = book.for_job(tool)
         return store.add_job(connection, run_id, tool, {**common, **inputs}, label=label, settings=chosen or {}).id
 
     name = _named(manifest)
@@ -728,7 +729,7 @@ def _plan_chapter(
         extended = add(
             "extend_opening",
             {"opening": opening, "extend": _output(cut, "extend"), "cut": _output(cut, "cut")},
-            "draw the first photo out to the canvas", settings.for_job("edit_image", production_id),
+            "draw the first photo out to the canvas", book.for_job("edit_image"),
         )  # fmt: skip
         opening = _output(extended, "opening")
     described_opening = add(
@@ -756,7 +757,7 @@ def _plan_chapter(
     add(
         "plan_shots",
         {
-            "chapter": chapter.id,
+            "chapter": book.chapter_ref(chapter),
             "idea": idea,
             "take_seconds": total,
             "cards": _output(tidied, "cards"),

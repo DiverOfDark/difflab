@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -21,11 +20,11 @@ from difflab.core.cache import cache
 from difflab.core.keys import Key, key
 from difflab.core.types import Frame
 from difflab.models.minimax_h3.settings import VideoSettings
+from difflab.screenplay import book as books
 from difflab.screenplay import checks, compiler, crops, looks, words
 from difflab.screenplay import config as knobs
 from difflab.screenplay import production as production_module
-from difflab.screenplay import settings as chosen
-from difflab.screenplay.production import CUT_NOTE, LAND_NOTE, OPENING_NOTE
+from difflab.screenplay.rows import Rows
 from difflab.tools import (
     cards,
     cut_crops,
@@ -135,26 +134,7 @@ def _card(slug: str, member: direct.Member, identity: dict[str, Any]) -> compile
 
 
 def _identity(card: compiler.Card) -> dict[str, Any]:
-    return {
-        "traits": [dataclasses.asdict(trait) for trait in card.traits],
-        "lights": list(card.lights),
-        "photographed": card.photographed,
-    }
-
-
-def _manifest(production_id: int, **fields: Any) -> None:
-    with store.connect() as connection, store.transaction(connection):
-        production = store.production(connection, production_id)
-        assert production is not None
-        store.update_production(connection, production_id, manifest={**production.manifest, **fields})
-
-
-def _by_hand(production_id: int) -> tuple[list[store.Member], dict[str, Any]]:
-    """The members edited by hand, and the production's manifest: what was dropped or detached by hand."""
-    with store.connect() as connection:
-        production = store.production(connection, production_id)
-        assert production is not None
-        return [m for m in store.members_of(connection, production_id) if m.pinned], production.manifest
+    return books.identity(card)
 
 
 def _overlay(
@@ -174,18 +154,9 @@ def run_guess_reference(inputs: dict[str, Any], settings: dict[str, Any]) -> dic
     frame = _frame(inputs["path"])
     made = key("guess_reference", 1, photo=frame.pixels, **_fingerprint())
     outputs = _start("guess_reference", made) or {"path": str(inputs["path"]), **guess.guess(frame)}
-    if inputs.get("production"):
-        _style_words(int(inputs["production"]), str(inputs["path"]), str(outputs.get("look") or ""))
+    if inputs.get("production") or inputs.get("project"):
+        books.of(inputs).style_words(str(inputs["path"]), str(outputs.get("look") or ""))
     return outputs
-
-
-def _style_words(production_id: int, path: str, look: str) -> None:
-    """A style member given no words at ingest takes its picture's look as the VLM saw it."""
-    with store.connect() as connection, store.transaction(connection):
-        for member in store.members_of(connection, production_id, style=True):
-            pictured = any(r.photo == path for r in store.refs_of(connection, member.id))
-            if member.kind == "style" and pictured and not member.appearance and look:
-                store.update_member(connection, member.id, appearance=look)
 
 
 def run_same_person(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
@@ -240,9 +211,9 @@ def _known(given: Any) -> survey.Surveyed | None:
 
 def run_survey(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     """One chapter read for its cast, told what the chapters before it found; the last one drops the rest."""
-    production_id, idea = int(inputs["production"]), str(inputs["idea"])
+    book, idea = books.of(inputs), str(inputs["idea"])
     frames = [_frame(p) for p in inputs["photos"]]
-    pinned, manifest = _by_hand(production_id)
+    pinned, manifest = book.by_hand()
     dropped = [str(m) for m in manifest.get("dropped", [])]
     labels, same, merged = _labelled(inputs)
     known = _known(inputs.get("known"))
@@ -264,7 +235,7 @@ def run_survey(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, An
         **({"known": inputs["known"]} if known else {}),
     }
     made = key(
-        "survey", 1, production=production_id, idea=idea, photos=[f.pixels for f in frames], **edits, **told,
+        "survey", 1, production=book.scope, idea=idea, photos=[f.pixels for f in frames], **edits, **told,
         **_fingerprint(),
     )  # fmt: skip
     if (previous := _start("survey", made)) is not None:
@@ -277,19 +248,7 @@ def run_survey(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, An
     unmatched = [
         {"photo": photos[i], "about": about, "likely": likely} for i, (about, likely) in surveyed.unplaced.items() if i
     ]
-    with store.connect() as connection, store.transaction(connection):
-        for position, member in enumerate(members.values()):
-            if member.id not in kept:
-                store.put_member(
-                    connection, production_id, member.id, member.kind, member.noun, member.possessive, member.find,
-                    position,
-                )  # fmt: skip
-        if inputs.get("last", True):
-            store.drop_members_except(connection, production_id, list(members))
-        for row in store.members_of(connection, production_id):
-            if surveyed.aliases.get(row.slug) and not row.aliases:
-                store.update_member(connection, row.id, aliases=surveyed.aliases[row.slug])
-    _manifest(production_id, unmatched=unmatched)
+    book.put_cast(members, kept, bool(inputs.get("last", True)), dict(surveyed.aliases), unmatched)
     listed = [dataclasses.asdict(m) for m in members.values()]
     cast = {"members": listed, "shows": [list(s) for s in shows], "aliases": surveyed.aliases}
     outputs = {
@@ -325,12 +284,12 @@ SKIPS: dict[str, Callable[[dict[str, Any]], dict[str, Any] | None]] = {
 
 
 def run_ground(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id, index = int(inputs["production"]), int(inputs["index"])
+    book, index = books.of(inputs), int(inputs["index"])
     members = _members(inputs["members"])
     listed = [members[m] for m in _shows(inputs["shows"])[index] if m in members]
     frame = _frame(inputs["photo"])
     made = key(
-        "ground", 1, production=production_id, photo=frame.pixels, members=[dataclasses.asdict(m) for m in listed],
+        "ground", 1, production=book.scope, photo=frame.pixels, members=[dataclasses.asdict(m) for m in listed],
         **_fingerprint(),
     )  # fmt: skip
     if (previous := _start("ground", made)) is not None:
@@ -340,7 +299,7 @@ def run_ground(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, An
 
 
 def run_cut_crops(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id = int(inputs["production"])
+    book = books.of(inputs)
     photos = [str(p) for p in inputs["photos"]]
     frames = [_frame(p) for p in photos]
     members = _members(inputs["members"])
@@ -350,17 +309,17 @@ def run_cut_crops(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str,
     aspect = None if inputs.get("aspect") in (None, "") else float(inputs["aspect"])
     fit = str(inputs.get("fit") or "crop")
     video = VideoSettings(**settings["video"])
-    _, manifest = _by_hand(production_id)
+    _, manifest = book.by_hand()
     detached = [list(map(str, entry)) for entry in manifest.get("detached", [])]
     made = key(
-        "cut_crops", 3, production=production_id, photos=[f.pixels for f in frames], shows=inputs["shows"],
+        "cut_crops", 3, production=book.scope, photos=[f.pixels for f in frames], shows=inputs["shows"],
         found=inputs["found"], kinds=kinds, aspect=aspect, video=video,
         **({"detached": detached} if detached else {}),
         **({"fit": fit, "beyond": knobs.OPENING_EXTEND_BEYOND} if fit != "crop" else {}), **_fingerprint(),
     )  # fmt: skip
     if (previous := _start("cut_crops", made)) is not None:
-        _keep_cut(production_id, photos, previous, str(made))
-        production_module.plate_cut(production_id)
+        book.put_references(photos, previous, str(made))
+        book.plate_cut()
         return previous
     cut = cut_crops.opening_and_crops(frames, found, shows, kinds, aspect, video, fit)
     cut = dataclasses.replace(cut, crops=[c for c in cut.crops if [c.member, photos[c.photo], c.role] not in detached])
@@ -386,50 +345,18 @@ def run_cut_crops(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str,
         "gaps": [dataclasses.asdict(gap) for gap in gaps],
         "extend": cut.extend,
     }
-    _keep_cut(production_id, photos, outputs, str(made))
-    production_module.plate_cut(production_id)
+    book.put_references(photos, outputs, str(made))
+    book.plate_cut()
     return outputs
 
 
-def _keep_cut(production_id: int, photos: list[str], cut: dict[str, Any], made: str) -> None:
-    """The cut's references and canvas, written again when the cut is reused by key: an aspect changed
-    and changed back would otherwise leave the other aspect's crops and canvas in place."""
-    canvas = dict(cut["canvas"])
-    with store.connect() as connection, store.transaction(connection):
-        production = store.production(connection, production_id)
-        cut_refs = [
-            r for r in store.refs_of_production(connection, production_id) if r.provided is None and not r.generated
-        ]
-        current = production is not None and production.manifest.get("canvas") == canvas
-        if current and cut_refs and all(r.wanted_key == made for r in cut_refs):
-            return
-        rows = {member.slug: member.id for member in store.members_of(connection, production_id)}
-        store.clear_refs(connection, production_id)
-        for crop in cut["crops"]:
-            if crop["member"] not in rows:
-                continue
-            size = [int(v) for v in crop["size"]]
-            store.add_ref(
-                connection, rows[crop["member"]], str(crop["role"]), photos[int(crop["photo"])],
-                [int(v) for v in crop["box"]], size, (size[0] // 32) * (size[1] // 32), [str(m) for m in crop["shows"]],
-                float(crop["quality"]), artifact=str(crop["path"]), key=made,
-            )  # fmt: skip
-    _manifest(
-        production_id,
-        opening={"photo": photos[0], "box": list(cut["cut"]), "size": [canvas["width"], canvas["height"]]},
-        canvas=canvas,
-        seconds=float(cut["seconds"]),
-        gaps=list(cut.get("gaps", [])),
-    )
-
-
 def run_cards(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id, index = int(inputs["production"]), int(inputs["index"])
+    book, index = books.of(inputs), int(inputs["index"])
     members = _members(inputs["members"])
     listed = [members[m] for m in _shows(inputs["shows"])[index] if m in members]
     frame = _frame(inputs["photo"])
     made = key(
-        "cards", 1, production=production_id, photo=frame.pixels, members=[dataclasses.asdict(m) for m in listed],
+        "cards", 1, production=book.scope, photo=frame.pixels, members=[dataclasses.asdict(m) for m in listed],
         **_fingerprint(),
     )  # fmt: skip
     if (previous := _start("cards", made)) is not None:
@@ -438,7 +365,7 @@ def run_cards(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any
 
 
 def run_describe_opening(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id = int(inputs["production"])
+    book = books.of(inputs)
     members = _members(inputs["members"])
     shows = _shows(inputs["shows"])
     found = _found(inputs["found"])
@@ -452,7 +379,7 @@ def run_describe_opening(inputs: dict[str, Any], settings: dict[str, Any]) -> di
     ]
     layout = cut_crops.layout(found, in_opening, cut)
     made = key(
-        "describe_opening", 1, production=production_id, opening=frame.pixels,
+        "describe_opening", 1, production=book.scope, opening=frame.pixels,
         members=[dataclasses.asdict(m) for m in in_opening], card=card,
         layout=[(m.id, part, where) for m, part, where in layout],
         **_fingerprint(),
@@ -464,17 +391,16 @@ def run_describe_opening(inputs: dict[str, Any], settings: dict[str, Any]) -> di
 
 
 def run_tidy(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id, idea = int(inputs["production"]), str(inputs["idea"])
+    book, idea = books.of(inputs), str(inputs["idea"])
     members = _members(inputs["members"])
     shows = _shows(inputs["shows"])
     seen = [dict(card) for card in inputs["cards"]]
     found = [_found(listed) for listed in inputs["found"]]
-    pinned = {m.slug: m.identity for m in _by_hand(production_id)[0] if m.slug in members}
-    with store.connect() as connection:
-        production = store.production(connection, production_id)
-        aliases = {m.slug: m.aliases for m in store.members_of(connection, production_id) if m.aliases}
+    pinned = {m.slug: m.identity for m in book.by_hand()[0] if m.slug in members}
+    production = book.production()
+    aliases = {m.slug: m.aliases for m in book.rows().cast if m.aliases}
     made = key(
-        "tidy", 1, production=production_id, idea=idea, members=inputs["members"], shows=inputs["shows"], cards=seen,
+        "tidy", 1, production=book.scope, idea=idea, members=inputs["members"], shows=inputs["shows"], cards=seen,
         found=inputs["found"], **({"by_hand": pinned} if pinned else {}), **({"aliases": aliases} if aliases else {}),
         **_fingerprint(),
     )  # fmt: skip
@@ -486,18 +412,14 @@ def run_tidy(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]
     identities |= {
         slug: {"traits": [], "lights": [], "photographed": True, **identity} for slug, identity in pinned.items()
     }
-    told = production is not None and production.story_kind == "text"
+    told = production.story_kind == "text"
     # A video's story is its captions' change, not a description: nothing in it argues with a photograph.
     texts = {
         slug: ruling.novel(idea, card, aliases.get(slug, ""))
         for slug, card in merged.items()
         if told and card.photographed
     }
-    with store.connect() as connection, store.transaction(connection):
-        for member in store.members_of(connection, production_id):
-            if member.slug in identities and member.slug not in pinned:
-                store.set_identity(connection, member.id, identities[member.slug])
-                store.set_conflicts(connection, member.id, conflicts.get(member.slug, []), texts.get(member.slug, []))
+    book.put_cards(identities, conflicts, texts, set(pinned))
     return {"cards": identities}
 
 
@@ -531,7 +453,7 @@ def run_describe_member(inputs: dict[str, Any], settings: dict[str, Any]) -> dic
 
 
 def run_arrange(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id = int(inputs["production"])
+    book = books.of(inputs)
     members = _members(inputs["members"])
     identities = {str(k): dict(v) for k, v in inputs["cards"].items()}
     in_opening = [str(m) for m in inputs["in_opening"]]
@@ -543,9 +465,9 @@ def run_arrange(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, A
         sided=tuple(str(s) for s in seen_data["sided"]),
         mouths=str(seen_data["mouths"]),
     )
-    hand = str(_by_hand(production_id)[1].get("opening_words") or "")
+    hand = str(book.by_hand()[1].get("opening_words") or "")
     made = key(
-        "arrange", 1, production=production_id, seen=seen_data, in_opening=in_opening,
+        "arrange", 1, production=book.scope, seen=seen_data, in_opening=in_opening,
         cards={m: identities[m] for m in in_opening if m in identities},
         **({"by_hand": hand} if hand else {}), **_fingerprint(),
     )  # fmt: skip
@@ -553,142 +475,35 @@ def run_arrange(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, A
         return previous
     listed = [_card(m, members[m], identities[m]) for m in in_opening if m in members and m in identities]
     arrangement = hand or opening.arrange_opening(seen, listed)
-    _manifest(production_id, opening_arrangement=arrangement)
+    book.put_opening(arrangement)
     return {"arrangement": arrangement}
 
 
 def run_plan_shots(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    outputs = _plan_shots(inputs, settings)
-    _castings(inputs, outputs)
-    _voices(int(inputs["production"]), dict(outputs.get("voices") or {}))
-    _write_and_compile(inputs, len(outputs["chunks"]))
-    _draw_looks(int(inputs["production"]), int(inputs["chapter"]))
+    book = books.of(inputs)
+    outputs = _plan_shots(book, inputs, settings)
+    book.replan(book.chapter(inputs["chapter"]), outputs, str(inputs["opening"]), str(inputs["idea"]))
+    book.put_voices(dict(outputs.get("voices") or {}))
+    _write_and_compile(book, inputs, len(outputs["chunks"]))
+    book.after_plan(book.chapter(inputs["chapter"]))
     return outputs
 
 
-def _draw_looks(production_id: int, chapter_id: int) -> None:
-    """The chapter's looks with no picture, and each undrawn look one starts from, drawn in a run of their own."""
-    with store.connect() as connection:
-        production, chapter = store.production(connection, production_id), store.chapter(connection, chapter_id)
-        assert production is not None and chapter is not None
-        resolved = looks.resolve(connection, production)
-    wanted = production_module.undrawn_looks_of(production_id, chapter.position)
-    for casting_id in list(wanted):
-        source = resolved.looks[casting_id].source
-        while source is not None and (parent := resolved.looks[source].casting) is not None and not parent.artifact:
-            wanted += [] if source in wanted else [source]
-            source = resolved.looks[source].source
-    if not wanted:
-        return
-    try:
-        run_id = looks.draw(production_id, wanted, asked_by="planner")
-    except (LookupError, ValueError) as error:
-        ui.note(f"the chapter's looks are not drawn: {error}")
-        return
-    ui.note(f"drawing the chapter's {len(wanted)} looks in run {run_id}")
-
-
-def _castings(inputs: dict[str, Any], outputs: dict[str, Any]) -> None:
-    """Each unpinned shot's castings from its plan's cast and the planner's lasting changes."""
-    if "looks" not in outputs:  # a plan reused from before its looks were an output of their own
-        return
-    production_id, chapter_id = int(inputs["production"]), int(inputs["chapter"])
-    story = [(str(words_), int(clip)) for words_, clip in outputs.get("story", [])]
-    with store.connect() as connection, store.transaction(connection):
-        chapter = store.chapter(connection, chapter_id)
-        assert chapter is not None
-        members = {m.slug: m.id for m in store.members_of(connection, production_id)}
-        production = store.production(connection, production_id)
-        assert production is not None
-        before = looks.resolve(connection, production)
-        shots = store.shots_of(connection, chapter_id)
-        said: dict[str, tuple[str, str, str]] = {}
-        made: dict[tuple[str, str], int] = {}  # (member, a look's name) -> its casting, for a later clip to start from
-        for shot, plan, changed in zip(shots, outputs["chunks"], outputs["looks"], strict=False):
-            if shot.pinned:
-                continue
-            existing = {c.member_id: c for c in store.castings_of(connection, shot.id)}
-            cast = [str(m) for m in plan.get("cast", []) if str(m) in members]
-            for position, slug in enumerate(cast):
-                amend = " ".join(str((changed.get(slug) or {}).get("amend") or "").split())
-                label = " ".join(str((changed.get(slug) or {}).get("label") or "").split())
-                form = " ".join(str((changed.get(slug) or {}).get("form") or "").split())
-                form_kind = str((changed.get(slug) or {}).get("form_kind") or "").strip() if form else ""
-                start = str((changed.get(slug) or {}).get("parent") or "")
-                if start.startswith("@"):
-                    parent = str(made[slug, start[1:]]) if (slug, start[1:]) in made else None
-                else:
-                    parent = start or None
-                # Said again word for word in a later clip, a change is that clip carrying it, not a new look.
-                if amend and (amend, form, form_kind) == said.get(slug):
-                    amend, form, form_kind = "", "", ""
-                said[slug] = (amend, form, form_kind) if amend else said.get(slug, ("", "", ""))
-                where = _paragraph(str(inputs["idea"]), story, shot.position + 1)
-                origin = f"from text · ch {chapter.position + 1}" + (f" ¶{where}" if where else "") if amend else ""
-                found = existing.pop(members[slug], None)
-                if found is None:
-                    found = store.add_casting(
-                        connection, shot.id, members[slug], parent=parent, amend=amend, origin=origin
-                    )
-                    store.update_casting(connection, found.id, form=form, form_kind=form_kind)
-                elif (found.amend, found.parent, found.form, found.form_kind) != (amend, parent, form, form_kind):
-                    store.set_made(connection, "casting", found.id, store.STALE if found.artifact else store.MISSING)
-                    store.update_casting(
-                        connection, found.id, parent=parent, amend=amend, form=form, form_kind=form_kind
-                    )
-                store.update_casting(
-                    connection, found.id, position=position, origin=origin, label=label if amend else ""
-                )
-                if amend and label:
-                    made[slug, label] = found.id
-            for gone in existing.values():
-                production_module.restale_looks(connection, gone.id)
-                store.delete_casting(connection, gone.id)
-        production_module.restage(connection, production, before, set(), skip=chapter_id)
-
-
-def _voices(production_id: int, voices: dict[str, str]) -> None:
-    """The planner's voice for each speaker the bible has none for: a voice once set is the member's."""
-    with store.connect() as connection, store.transaction(connection):
-        for member in store.members_of(connection, production_id):
-            if not member.voice and voices.get(member.slug):
-                store.update_member(connection, member.id, voice=str(voices[member.slug]))
-
-
-def _paragraph(idea: str, story: list[tuple[str, int]], clip: int) -> int | None:
-    """The idea's paragraph a clip's first event comes from: its number when the idea numbers its lines."""
-    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", idea) if p.strip()]
-    lines = [line.strip() for line in idea.splitlines()]
-    numbered = {int(m[1]): m[2] for line in lines if (m := re.match(r"(\d+)[.)]\s+(.*)", line))}
-    for event, at in story:
-        wanted = event.lower().strip(" .")
-        if at != clip or not wanted:
-            continue
-        for number, text in numbered.items():
-            if wanted in text.lower():
-                return number
-        for number, text in enumerate(paragraphs, 1):
-            if wanted in text.lower():
-                return number
-    return None
-
-
-def _write_and_compile(inputs: dict[str, Any], count: int) -> None:
+def _write_and_compile(book: books.Book, inputs: dict[str, Any], count: int) -> None:
     """The run's write and compile jobs, one each per shot the plan chose: the run could not know how
     many when it was queued. A plan job reused by key still adds them, since its run has none."""
     ctx = context.current()
-    production_id, chapter_id = int(inputs["production"]), int(inputs["chapter"])
     with store.connect() as connection, store.transaction(connection):
         if ctx.run_id is None or ctx.job_id is None:
             return
         if any(job.tool == "write_shot" for job in store.jobs_of(connection, ctx.run_id)):
             return
-        common = {"production": production_id, "chapter": chapter_id}
+        common = {**book.common, "chapter": inputs["chapter"]}
         written = [
             store.add_job(
                 connection, ctx.run_id, "write_shot",
                 {**common, "position": i, "planned": {"from_job": ctx.job_id, "output": "chunks"}, **_taken(inputs)},
-                label=f"write shot {i + 1}", settings=chosen.for_job("write_shot", production_id),
+                label=f"write shot {i + 1}", settings=book.for_job("write_shot"),
             ).id
             for i in range(count)
         ]  # fmt: skip
@@ -696,12 +511,12 @@ def _write_and_compile(inputs: dict[str, Any], count: int) -> None:
             store.add_job(
                 connection, ctx.run_id, "compile_shot",
                 {**common, "position": i, "written": [{"from_job": job, "output": "summary"} for job in written]},
-                label=f"compile shot {i + 1}", settings=chosen.for_job("compile_shot", production_id),
+                label=f"compile shot {i + 1}", settings=book.for_job("compile_shot"),
             )  # fmt: skip
 
 
-def _plan_shots(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production_id, chapter_id = int(inputs["production"]), int(inputs["chapter"])
+def _plan_shots(book: books.Book, inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    chapter = book.chapter(inputs["chapter"])
     idea, total = str(inputs["idea"]), float(inputs["take_seconds"])
     members = _members(inputs["members"])
     identities = {str(k): dict(v) for k, v in inputs["cards"].items()}
@@ -709,18 +524,15 @@ def _plan_shots(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, A
     seconds, tail, budget = float(inputs["seconds"]), bool(inputs["tail"]), int(inputs["budget"])
     shortest = float(inputs.get("shortest") or knobs.DIRECTOR_CLIP_MIN)
     video = VideoSettings(**settings["video"])
-    with store.connect() as connection:
-        production = store.production(connection, production_id)
-        assert production is not None
-        references = store.refs_of_production(connection, production_id)
-        rows = store.members_of(connection, production_id)
-        catalogue, entered = _versions_before(connection, production, chapter_id, members)
+    rows = book.rows()
+    production = rows.production
+    catalogue, entered = _versions_before(rows, chapter, members)
     photos = [str(p) for p in production.manifest.get("photos", [])]
-    refs = compiler.refs_of(references, rows, photos)
-    aliases = {m.slug: m.aliases for m in rows if m.aliases.strip() and m.slug in members}
-    wardrobe = {m.slug: [g["name"] for g in m.wardrobe] for m in rows if m.wardrobe and m.slug in members}
+    refs = compiler.refs_of(rows.cast_references, rows.cast, photos)
+    aliases = {m.slug: m.aliases for m in rows.cast if m.aliases.strip() and m.slug in members}
+    wardrobe = {m.slug: [g["name"] for g in m.wardrobe] for m in rows.cast if m.wardrobe and m.slug in members}
     made = key(
-        "plan_shots", 3, production=production_id, chapter=chapter_id, idea=idea, take_seconds=total,
+        "plan_shots", 3, production=book.scope, chapter=inputs["chapter"], idea=idea, take_seconds=total,
         members=inputs["members"],
         cards=identities, refs={k: dataclasses.asdict(r) for k, r in refs.items()}, arrangement=arrangement,
         seconds=seconds, tail=tail, budget=budget, **({"aliases": aliases} if aliases else {}), **_taken(inputs),
@@ -765,55 +577,8 @@ def _plan_shots(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, A
          for m in {**chunk.looks, **chunk.look_from}}
         for chunk in planned.chunks
     ]  # fmt: skip
-    with store.connect() as connection, store.transaction(connection):
-        now = store.production(connection, production_id)
-        assert now is not None
-        # Each chapter's own: one chapter planned after another would otherwise compile with its sound.
-        own = {"ambience": planned.ambience, "story": [list(event) for event in planned.story]}
-        plans = {**now.manifest.get("chapter_plans", {}), str(chapter_id): own}
-        fields = {"chapter_plans": plans, "seconds": seconds, "tail": tail, "budget": budget}
-        store.update_production(connection, production_id, manifest={**now.manifest, **fields})
-    with store.connect() as connection, store.transaction(connection):
-        store.set_cast_order(connection, production_id, list(planned.members))
-        existing = store.shots_of(connection, chapter_id)
-        for position, (chunk, plan) in enumerate(zip(planned.chunks, chunks, strict=True)):
-            camera = f"{chunk.camera_move} → {chunk.camera_toward}"
-            dialogue = " / ".join(f"{line.who}: {line.line}" for line in chunk.dialogue)
-            if position < len(existing) and existing[position].pinned:
-                shot = existing[position]  # edited by hand: its plan stays as written
-            elif position < len(existing):
-                shot = existing[position]
-                if _bare(shot.plan) == _bare(plan):
-                    plan = shot.plan  # the same beats: the prose written for them stays
-                store.update_shot(
-                    connection, shot.id, plan=plan, action=chunk.purpose, camera=camera, dialogue=dialogue,
-                    seconds=chunk.seconds, scene=chunk.scene,
-                )  # fmt: skip
-            else:
-                shot = store.add_shot(connection, chapter_id, chunk.seconds, action=chunk.purpose, camera=camera)
-                store.update_shot(connection, shot.id, plan=plan, dialogue=dialogue, scene=chunk.scene)
-                store.set_clip_seed(connection, shot.id, video.seed + shot.position)
-            first = store.keyframe_of(connection, shot.id)
-            by_hand = first.source != store.CHAINED and first.note not in (OPENING_NOTE, CUT_NOTE, LAND_NOTE)
-            if not by_hand:
-                if position == 0 or chunk.cut == "back":
-                    store.provide_keyframe(connection, shot.id, str(inputs["opening"]), note=OPENING_NOTE)
-                elif chunk.cut == "new":
-                    store.compose_keyframe(connection, shot.id, note=CUT_NOTE)
-                # A clip pinned at both ends keeps its detail (Laplacian 1056 -> 1096 on one shot); one free
-                # at its end slides to H3's own level within seconds (the next: 1124 -> 443 in 6 s).
-                elif chunk.keyframe:
-                    if first.note != LAND_NOTE:
-                        store.compose_keyframe(connection, shot.id, note=LAND_NOTE)
-                elif first.source != store.CHAINED:
-                    store.chain_keyframe(connection, shot.id)
-                # A cut's keyframe is where the clip starts, not where the clip before it ends.
-                store.land_keyframe(connection, shot.id, not chunk.cut)
-        for extra in existing[len(chunks) :]:
-            if extra.pinned:
-                ui.note(f"shot {extra.position + 1} is pinned, so it stays after the plan's {len(chunks)} shots")
-            else:
-                store.delete_shot(connection, extra.id)
+    kept = dataclasses.replace(planned, seconds=seconds, tail=tail, budget=budget)
+    book.put_plan(chapter, kept, chunks, changed, video, str(inputs["opening"]), idea)
     return {
         "chunks": chunks,
         "ambience": planned.ambience,
@@ -829,27 +594,20 @@ def _small(path: Any) -> Any:
 
 
 def _versions_before(
-    connection: Any, production: store.Production, chapter_id: int, members: dict[str, Any]
+    rows: Rows, chapter: store.Chapter, members: dict[str, Any]
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
     """Each member's looks made before this chapter, base first, and the name of the one it enters it with.
 
     A look of this chapter or a later one is left out: `looks.resolve` drops a parent not yet made in film
     order, and the chapter's own looks are what this plan decides again."""
-    chapter = store.chapter(connection, chapter_id)
-    assert chapter is not None
-    earlier = {
-        s.id
-        for c in store.chapters_of(connection, production.id)
-        if c.position < chapter.position
-        for s in store.shots_of(connection, c.id)
-    }
+    earlier = {s.id for c in rows.chapters if c.position < chapter.position for s in rows.shots_of(c.id)}
     catalogue: dict[str, list[dict[str, Any]]] = {}
-    for member in store.members_of(connection, production.id):
+    for member in rows.cast:
         if member.slug in members:
-            base = looks.base_picture(connection, member)
+            base = looks.base_of(rows.refs_of(member.id))
             picture = member.picture(base) if base is not None else None
             catalogue[member.slug] = [{"name": store.BASE, "words": "", "picture": picture, "id": None}]
-    resolved = looks.resolve(connection, production)
+    resolved = looks.resolve_rows(rows)
     for look in resolved.looks.values():
         assert look.casting is not None
         if look.casting.shot_id not in earlier or look.member not in catalogue:
@@ -867,29 +625,16 @@ def _versions_before(
     return catalogue, {m: names[m].get(last.get(m), store.BASE) for m in catalogue}
 
 
-def _bare(plan: dict[str, Any]) -> dict[str, Any]:
-    """A plan without the writer's words: what decides whether the words still fit."""
-    beats = [{k: v for k, v in beat.items() if k != "prose"} for beat in plan.get("beats", [])]
-    return {**{k: v for k, v in plan.items() if k not in ("summary", "sounds", "beats")}, "beats": beats}
-
-
-def _chapter(inputs: dict[str, Any]) -> tuple[store.Production, store.Chapter, list[store.Shot]]:
-    with store.connect() as connection:
-        production = store.production(connection, int(inputs["production"]))
-        chapter = store.chapter(connection, int(inputs["chapter"]))
-        assert production is not None and chapter is not None
-        return production, chapter, store.shots_of(connection, chapter.id)
-
-
 def run_write_shot(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production, chapter, shots = _chapter(inputs)
+    book = books.of(inputs)
+    chapter = book.chapter(inputs["chapter"])
     position = int(inputs["position"])
-    shot = shots[position]
-    with store.connect() as connection:
-        take = compiler.take_of(connection, production, chapter)
+    rows = book.rows()
+    shot = rows.shots_of(chapter.id)[position]
+    take = compiler.take_from(rows, chapter)
     made = key(
-        "write_shot", 1, production=production.id, shot=shot.id, plan=_bare(shot.plan), cards=take.cards,
-        refs=take.refs, opening=take.opening, ambience=take.ambience,
+        "write_shot", 1, production=book.scope, shot=book.shot_key(chapter, position), plan=books.bare(shot.plan),
+        cards=take.cards, refs=take.refs, opening=take.opening, ambience=take.ambience,
         closing_before=take.chunks[position - 1].closing if position else "",
         **_taken(inputs), **_fingerprint(),
     )  # fmt: skip
@@ -898,18 +643,18 @@ def run_write_shot(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str
     with _take(inputs):
         written = write_shot.write_one(take, position)
     chunk = written.chunks[position]
-    with store.connect() as connection, store.transaction(connection):
-        store.update_shot(connection, shot.id, plan=compiler.plan_of(chunk))
+    book.put_prose(chapter, position, compiler.plan_of(chunk))
     return {"summary": chunk.summary, "sounds": chunk.sounds, "beats": [beat.prose for beat in chunk.beats]}
 
 
 def run_compile_shot(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    production, chapter, shots = _chapter(inputs)
+    book = books.of(inputs)
+    chapter = book.chapter(inputs["chapter"])
     position = int(inputs["position"])
-    shot = shots[position]
-    with store.connect() as connection:
-        take = compiler.take_of(connection, production, chapter)
-        pictures = compiler.pictures_of(connection, production)
+    rows = book.rows()
+    shots = rows.shots_of(chapter.id)
+    take = compiler.take_from(rows, chapter)
+    pictures = compiler.pictures_from(rows)
     compiled = compiler.compile_shot(take, position)
     problems = write_shot.chunk_problems(take, position)
     if position == len(shots) - 1:
@@ -917,13 +662,11 @@ def run_compile_shot(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[s
         problems += checks.cross_chunk_rules(take, everything) + checks.plan_rules(take)
     found = [dataclasses.asdict(problem) for problem in problems]
     made = key(
-        "compile_shot", 1, production=production.id, shot=shot.id, prompt=compiled.prompt, pictures=compiled.references
-    )
+        "compile_shot", 1, production=book.scope, shot=book.shot_key(chapter, position), prompt=compiled.prompt,
+        pictures=compiled.references,
+    )  # fmt: skip
     handed = [pictures[name] for name in compiled.references if name in pictures]
-    with store.connect() as connection, store.transaction(connection):
-        prompt = store.prompt_of(connection, shot.id)
-        if not prompt.pinned:
-            store.set_compiled(connection, shot.id, compiled.prompt, handed, found, str(made))
+    book.put_compiled(chapter, position, compiled, handed, found, str(made))
     if problems:
         ui.panel(
             f"shot {position + 1}: the gate",
