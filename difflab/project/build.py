@@ -373,6 +373,8 @@ def _materialise(slug: str, path: str, job: store.Job, outputs: dict[str, Any], 
     except OSError:
         temporary.write_bytes(source.read_bytes())
     temporary.replace(target)
+    # rename() between two names of one file does nothing and leaves both: the target already was this output.
+    temporary.unlink(missing_ok=True)
     for side in ("srt", "vtt"):
         if outputs.get(side):
             (target.with_suffix(f".{side}")).write_bytes((config.OUTPUT_DIR / str(outputs[side])).read_bytes())
