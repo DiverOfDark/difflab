@@ -133,6 +133,50 @@ In the page:
    A red number is how many problems a file or folder has.
 3. Click a file to read it. Lines with a problem are marked, and the problems are listed under the text with their line.
 
+# Start a project from an idea and photos
+Drop the photos, say who each shows, rewrite the idea with the director, and Prepare.
+
+In the page:
+1. **Projects** → a title → **New project**. `project.md` opens as the start view.
+2. **Format**: title, engine (MiniMax H3 or LTX), aspect (16:9, or a number), length in seconds, shortest and
+   longest shot. Each field is saved into `project.md` as you leave it.
+3. **Photos**: drop pictures (or a video: **Frames** puts its sharp frames beside it). For each, pick its kind
+   (character, location, prop, style) and type who or what it shows (`keeper`). **Guess** has the VLM say what
+   each shows and who it likely is.
+4. **Idea**: a rough idea, or a story with headings that become chapters. **Improve with director** rewrites it
+   into a story the planner renders well; **Again with feedback** revises it as you say. Each round is a version:
+   click one to use it again. The director's questions show under the text until the next round.
+5. **Prepare** files each labelled photo into its member's `photos/`, splits the idea into `plot/` files, and asks
+   the agent to prepare the film: draft, check, make the pictures and keyframes, and write `REPORT.md`. Needs an
+   idea and one labelled photo.
+
+# Review a prepared project and run it
+What the readiness view shows, and Run.
+
+Once the project has a plot, `project.md` opens as the readiness view (**Start view** goes back to the photos):
+1. What Run will do: clips, seconds of film, minutes on the card; the 4K finish is separate.
+2. The checks: lint, each chapter's rulings, each member's conflicts with the story.
+3. What the agent is unsure of, from `REPORT.md`, each with the file it is about.
+4. The bible: every member's pictures, plates and looks with the judge's score.
+5. Each chapter's keyframes, flagged first, with their scores and issues.
+6. **Run** renders every chapter that is ready, joins it and the film. With `stops: all` in `project.md` it is
+   **Approve all and run**.
+
+Anything on the view opens its file; nothing has to be changed before Run.
+
+# Watch the film and point at what is off
+Play a chapter or the film, and tell the agent about a moment.
+
+In the page:
+1. Open `shots/` for the whole film or `shots/<chapter>` for one chapter: the viewer plays clips one after
+   another (a shot with no clip holds its keyframe), over the timeline: shots, scenes, each member's looks.
+2. Under any file of a shot, the timeline shows with that shot selected; click a block to open that shot's file
+   of the same kind.
+3. On a moment that is off: **Off here** pauses, asks a few words and lets you drag a box on the frame. **Tell the
+   agent** sends the note to the project's chat with the shot, the time and that frame attached.
+4. The agent answers with the smallest change that fixes it, what will render again and the cost; under
+   `gpu_minutes` it goes ahead, over it waits for **Allow**.
+
 # Draft a project with the planner
 Have the planner write the bible and the shots as files, and what an edit does to the next draft.
 

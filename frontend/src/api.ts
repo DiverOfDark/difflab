@@ -1095,6 +1095,56 @@ export const projectHistory = (slug: string, path = '') =>
 export const projectVersionOf = (slug: string, step: string, path: string) =>
   json<{ text: string | null }>(projectUrl(slug, `/version-of?step=${encodeURIComponent(step)}&path=${encodeURIComponent(path)}`))
 export const projectUndo = (slug: string, step: string, path = '') => json<{ restored: string[] }>(projectUrl(slug, '/undo'), post({ step, path }))
+export interface ProjectTimeline {
+  shots: (TimelineShot & { path: string; chapter_stem: string })[]
+  tracks: TimelineTrack[]
+}
+export const projectTimeline = (slug: string, chapter = '') =>
+  json<ProjectTimeline>(projectUrl(slug, `/timeline${chapter ? `?chapter=${encodeURIComponent(chapter)}` : ''}`))
+export const noteProject = (slug: string, path: string, at: number, box: number[] | null, text: string) =>
+  json<unknown>(projectUrl(slug, '/note'), post({ path, at, box, text }))
+
+export interface ReadyPicture {
+  path: string
+  state: string
+  score: number | null
+  gate: number | null
+  issues: string[]
+  by: string
+  look?: string
+  shot?: string
+}
+export interface ProjectReady {
+  bible: { id: string; folder: string; noun: string; pictures: ReadyPicture[]; conflicts: number }[]
+  chapters: { stem: string; title: string; keyframes: ReadyPicture[]; rulings: number | null }[]
+  lint: { errors: number; warnings: number }
+  unsure: { path: string; said: string }[]
+  report: boolean
+  run: { clips: number; seconds: number; minutes: number }
+  stops: string
+  ran: boolean
+}
+export const projectReady = (slug: string) => json<ProjectReady>(projectUrl(slug, '/ready'))
+
+export interface ProjectStart {
+  format: { title: string; engine: string; aspect: string; target_seconds: number; shot_seconds: number[] }
+  photos: { path: string; type: string; kind?: string; name?: string; guess: { kind?: string; about?: string; likely?: string[] } }[]
+  placed: { path: string; kind: string; name: string }[]
+  idea: string
+  rounds: { step: string; by: string; at: number; feedback?: string; changes?: string[]; questions?: string[] }[]
+  estimate: { chapters: number; words: number; shots: number; seconds: number; prepare_minutes: number; run_minutes: number }
+  prepared: boolean
+}
+export const projectStart = (slug: string) => json<ProjectStart>(projectUrl(slug, '/start'))
+export const projectFormat = (slug: string, body: Partial<ProjectStart['format']>) =>
+  json<ProjectStart>(projectUrl(slug, '/format'), send('PUT', body))
+export const labelPhoto = (slug: string, path: string, kind: string, name: string) =>
+  json<ProjectStart>(projectUrl(slug, '/label'), post({ path, kind, name }))
+export const framesOf = (slug: string, path: string) => json<{ frames: string[] }>(projectUrl(slug, '/frames'), post({ path }))
+export const prepareProject = (slug: string) => json<{ chat: number; plots: number }>(projectUrl(slug, '/prepare'), post({}))
+export const describeProject = (slug: string, path = 'inbox') => json<{ run: string }>(projectUrl(slug, '/describe'), post({ path }))
+export const deleteProjectFile = (slug: string, path: string) =>
+  json<unknown>(projectUrl(slug, `/file?path=${encodeURIComponent(path)}`), { method: 'DELETE' })
 export const projectStatus = (slug: string, path = '') =>
   json<ProjectStatus>(projectUrl(slug, `/status${path ? `?path=${encodeURIComponent(path)}` : ''}`))
 export const draftProject = (slug: string, what: 'idea' | 'bible' | 'shots', chapter = '', fresh = false, feedback = '') =>

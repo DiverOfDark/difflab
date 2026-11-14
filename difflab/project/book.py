@@ -427,8 +427,17 @@ class FolderBook:
         return  # looks are drawn by `make`
 
     def put_idea(self, story: str, changes: list[str], questions: list[str], feedback: str) -> None:
-        files.atomic(self.root / layout.IDEA, (story.strip() + "\n").encode())
-        ledger.put(self.slug, layout.IDEA, round={"feedback": feedback, "changes": changes, "questions": questions})
+        """A round of the director's: one version of idea.md, kept with its feedback, changes and questions."""
+        step = files.step_id("director")
+        files.write_text(self.slug, layout.IDEA, story.strip() + "\n", step, "director")
+
+        def keep(records: dict[str, dict[str, Any]]) -> None:
+            record = records.setdefault(layout.IDEA, {})
+            rounds = dict(record.get("rounds") or {})
+            rounds[step] = {"feedback": feedback, "changes": changes, "questions": questions}
+            record["rounds"] = rounds
+
+        ledger.change(self.slug, keep)
 
 
 def _bare(plan: dict[str, Any]) -> dict[str, Any]:

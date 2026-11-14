@@ -20,6 +20,9 @@ import {
 import AgentPane from '../components/project/AgentPane.vue'
 import FileTree from '../components/project/FileTree.vue'
 import MediaViewer from '../components/project/MediaViewer.vue'
+import ProjectFilm from '../components/project/ProjectFilm.vue'
+import ReadyView from '../components/project/ReadyView.vue'
+import StartView from '../components/project/StartView.vue'
 import SourceEditor from '../components/project/SourceEditor.vue'
 
 const route = useRoute()
@@ -137,6 +140,27 @@ onBeforeUnmount(() => {
 })
 
 const media = computed(() => (path.value && MEDIA.has(kindOf(path.value)) ? kindOf(path.value) : ''))
+
+/** What the open path is shown as: the start or readiness view for project.md, the film for shots/ and a
+ *  chapter's folder, the timeline docked under any file of a shot. */
+const projectView = ref<'view' | 'source' | 'start'>('view')
+watch(path, () => (projectView.value = 'view'))
+const prepared = computed(() => (status.value?.chapters.length ?? 0) > 0)
+const film = computed(() => {
+  const found = /^shots(?:\/([^/]+))?\/?$/.exec(path.value)
+  return found ? { chapter: found[1] ?? '' } : null
+})
+const shotOf = computed(() => {
+  const found = /^shots\/([^/]+)\/(\d+)\.(shot\.md|keyframe\.png|prompt\.md|clip\.mp4|review\.md)$/.exec(path.value)
+  return found ? { chapter: found[1], shot: `shots/${found[1]}/${found[2]}.shot.md`, suffix: found[3] } : null
+})
+function openShot(shot: string) {
+  const suffix = shotOf.value?.suffix ?? 'shot.md'
+  const wanted = shot.replace(/shot\.md$/, suffix)
+  const exists = nodes.value.some((n) => n.path === wanted)
+  void router.push(`/projects/${slug.value}/${exists ? wanted : shot}`)
+}
+const openPath = (p: string) => router.push(`/projects/${slug.value}/${p}`)
 const errors = computed(() => status.value?.errors ?? 0)
 const target = computed(() => status.value?.made?.targets[path.value] ?? null)
 
@@ -253,9 +277,25 @@ watch(live, (now, before) => {
         </span>
       </header>
       <p v-if="problem" class="fail pad">{{ problem }}</p>
-      <MediaViewer v-if="media" :slug="slug" :path="path" :kind="media" :target="target" :version="version" @changed="loadProject" />
-      <SourceEditor v-else-if="open" :key="open.path" :slug="slug" :file="open" @saved="loadProject" @reload="loadProject" />
-      <p v-else class="muted pad">Pick a file in the tree.</p>
+      <template v-if="path === 'project.md' && projectView !== 'source'">
+        <nav class="views seg">
+          <button :class="{ on: true }">{{ prepared && projectView !== 'start' ? 'Ready' : 'Start' }}</button>
+          <button @click="projectView = 'source'">Source</button>
+        </nav>
+        <ReadyView v-if="prepared && projectView !== 'start'" :slug="slug" :version="version" @open="openPath" @start="projectView = 'start'" />
+        <StartView v-else :slug="slug" :version="version" @prepared="loadProject" />
+      </template>
+      <nav v-else-if="path === 'project.md'" class="views seg">
+        <button @click="projectView = 'view'">{{ prepared ? 'Ready' : 'Start' }}</button>
+        <button class="on">Source</button>
+      </nav>
+      <template v-if="path !== 'project.md' || projectView === 'source'">
+        <ProjectFilm v-if="film" :slug="slug" :chapter="film.chapter" focus="" :viewer="true" :version="version" @open="openPath" @noted="note = $event" />
+        <MediaViewer v-else-if="media" :slug="slug" :path="path" :kind="media" :target="target" :version="version" @changed="loadProject" />
+        <SourceEditor v-else-if="open" :key="open.path" :slug="slug" :file="open" @saved="loadProject" @reload="loadProject" />
+        <p v-else class="muted pad">Pick a file in the tree.</p>
+      </template>
+      <ProjectFilm v-if="shotOf" :slug="slug" :chapter="shotOf.chapter" :focus="shotOf.shot" :viewer="false" :version="version" @open="openShot" />
     </section>
 
     <AgentPane class="agent-pane" :slug="slug" :open="path" :selection="selection" @changed="loadProject" />
@@ -351,6 +391,10 @@ watch(live, (now, before) => {
 }
 .agent-pane {
   min-height: 0;
+}
+.views {
+  margin: var(--space-1) var(--space-2) 0;
+  align-self: flex-start;
 }
 @media (max-width: 1100px) and (min-width: 761px) {
   .project {
