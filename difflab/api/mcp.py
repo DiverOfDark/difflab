@@ -185,7 +185,7 @@ async def answer(message: Any, base_url: str, gone: Callable[[], Awaitable[bool]
     if method == "ping":
         return _result(ask_id, {})
     if method == "tools/list":
-        return _result(ask_id, {"tools": TOOLS + director.TOOLS})
+        return _result(ask_id, {"tools": TOOLS + director.TOOLS + _project_tools()})
     if method == "tools/call":
         name, given = params.get("name"), params.get("arguments") or {}
         try:
@@ -208,9 +208,49 @@ def _error(ask_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": ask_id, "error": {"code": code, "message": message}}
 
 
+def _project_tools() -> list[dict[str, Any]]:
+    """A project agent's tools, each with the project it works in: `project`, the folder's name."""
+    from difflab.project import tools as project_tools
+
+    out = []
+    for tool in project_tools.TOOLS:
+        schema = tool["parameters"]
+        properties = {"project": {"type": "string", "description": "the project's folder name under output/projects/"},
+                      **schema["properties"], "confirm": {"type": "boolean"}}  # fmt: skip
+        wanted = ["project", *schema["required"]]
+        out.append({"name": tool["name"], "description": f"{tool['description']} In one project, named by `project`.",
+                    "inputSchema": {**schema, "properties": properties, "required": wanted}})  # fmt: skip
+    return out
+
+
+def _in_project(name: str, given: dict[str, Any], base_url: str) -> list[dict[str, Any]]:
+    """A project tool's call over MCP: its writes one history step each, a stop answered with what `confirm` allows."""
+    import time
+
+    from difflab.project import tools as project_tools
+
+    slug = str(given.pop("project"))
+    allowed = bool(given.pop("confirm", False))
+    try:
+        answer = project_tools.call(slug, 0, time.time_ns() // 1_000_000, name, given, allowed)
+    except project_tools.Ask as asking:
+        raise ToolError(f"{asking}. Call again with confirm: true to go ahead.") from None
+    except LookupError as problem:
+        raise ToolError(str(problem)) from None
+    if isinstance(answer, project_tools.Follow):
+        said = {"run_id": answer.run, "said": answer.text, "follow": "call `run` with this run_id and wait_seconds"}
+        return [{"type": "text", "text": json.dumps(said)}]
+    media = [f"{base_url}output/{path}" for path in answer.media]
+    return [{"type": "text", "text": answer.text + ("\n" + "\n".join(media) if media else "")}]
+
+
 async def _call(
     name: str, given: dict[str, Any], base_url: str, gone: Callable[[], Awaitable[bool]]
 ) -> list[dict[str, Any]]:
+    from difflab.project import tools as project_tools
+
+    if name in project_tools.NAMES and "project" in given:
+        return _in_project(name, given, base_url)
     if name in director.NAMES:
         return await director.call(name, given, base_url)
     if name == "run":

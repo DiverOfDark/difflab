@@ -142,7 +142,7 @@ In the page:
    longest shot. Each field is saved into `project.md` as you leave it.
 3. **Photos**: drop pictures (or a video: **Frames** puts its sharp frames beside it). For each, pick its kind
    (character, location, prop, style) and type who or what it shows (`keeper`). **Guess** has the VLM say what
-   each shows and who it likely is.
+   each shows and who it likely is; **Use the guesses** labels every photo not labelled yet from them.
 4. **Idea**: a rough idea, or a story with headings that become chapters. **Improve with director** rewrites it
    into a story the planner renders well; **Again with feedback** revises it as you say. Each round is a version:
    click one to use it again. The director's questions show under the text until the next round.
@@ -197,6 +197,27 @@ changed asks the VLM nothing and writes nothing.
 A shot's caption is compiled from its plan every time the folder changes; a `## Prompt` section written by hand is used
 as the caption instead. The checks are the planner's own: timing, carries, one main beat, closings, crowd, camera, the
 writer's rules on each beat and the caption's labels and length.
+
+# Edit a project's files in forms
+Each kind of file has a form; Source is the exact text the agent reads and writes.
+
+In the page, open a file and pick **Form** or **Source** above it. **Save** (Ctrl+S) writes either; the other shows
+it at once. A save refused because the file changed underneath offers **Reload**.
+- A shot: **References** shows its cast's pictures, sets the look a member starts here, and picks the cast;
+  **Shot** has seconds, camera and toward, opening (keyframe, chain, refs), cut, scene, landed, seed, and the
+  purpose, opening, beats (start, end, phase, who, text), dialogue lines, mouths, summary, sound, closing, change,
+  the keyframe editor's note, and a prompt written by hand; **Prompt** shows the caption compiled from it.
+- A member: kind, noun, possessive, find, aliases, voice and delivery, plate, lights, the traits table, appearance
+  and what may change, with its pictures and looks beside them. Drop pictures beside it or photographs into its
+  `photos/`; **Make its pictures** draws what is missing. Where the story and a picture disagree: **Keep the
+  picture** rewrites the story's sentences, **Keep the story** changes the card's trait, **Leave it** settles it.
+- A look: name, from, becomes and kind, garment, its words; **Draw**, **Redo**, **Approve** its picture.
+- A plot: title, ambience, seconds and the story with its word count; **Versions** lists every change with who made
+  it and when, shows what it was before against now, and **Restore what it was before**.
+- `project.md`: format, stops, fix budget, judging and notes; settings overrides in Source.
+- A member folder (`characters/` and the rest) is the bible as cards; `inbox/` lists unplaced photos with their
+  guesses, each **Attach**ed to a member, a garment or set aside; `film/` plays each assembled chapter with its
+  subtitles, and **Assemble** joins what is made.
 
 # Make a project's pictures and clips
 Draw references, plates, looks and keyframes, render clips, and what stale means in a project.
@@ -253,6 +274,27 @@ file. Its guides are in `difflab/project/guides/`.
 The agent cannot hear: dialogue is checked by transcript, voices by you. It sees a clip as a frame or two a second.
 It writes standing preferences into `NOTES.md` and reads it at the start of each chat; a long chat is summarised,
 so what matters lives in the files.
+
+# Move a project to another machine
+Export a project as a zip and import it elsewhere.
+
+- `GET /api/projects/<name>/export` streams the folder as a zip: `media=all` (default) everything but its history and
+  trash, `media=pictures` without clips and `film/`, `media=none` only the text and the photographs given to it;
+  `history=true` carries every file's versions too.
+- `POST /api/projects/import` with the zip as the form's `file` makes a new project under its title's name,
+  numbered when taken. An archive with an absolute path, a `..`, a link, or a folder no project has is refused.
+- After an import every state is worked out again: what the other machine made stays made where this machine's
+  models and settings match, and is stale where they do not. A chained shot re-rendered after an import also
+  renders the shot before it, since the latents it continues from do not travel.
+
+# Check what a clip says
+The speech check: what a clip's transcript says against its scripted lines.
+
+The VLM cannot hear. Each clip with dialogue is transcribed when it is judged (Whisper large-v3-turbo on the CPU,
+about its own length in seconds), and `010.review.md` shows the transcript and how much of each line was heard in
+order. It reports only: a clip is never failed for it. Generated voices that slur, lines under music or rain, and
+lines of one or two words are its weak spots; it also hears a few words in clips with no line at all. The agent's
+`listen` gives the same transcript of any clip or sound. The model is the **speech** role on the Settings page.
 
 # Redo a video with one change
 Re-create a video shot by shot with one difference applied.
@@ -405,3 +447,6 @@ Chat with the VLM (talk to the model), or reach difflab from another program.
 - **OpenAI-compatible API** at `/v1/chat/completions` and `/v1/models`: streaming, tool calls and reasoning
   content. The API key is the server's token, when it has one.
 - **MCP** at `/mcp`: these tools. Same token, as a bearer header.
+- A project's agent tools are on `/mcp` too (`tree`, `read`, `write`, `edit`, `make`, `draft`, `status`, `listen` and
+  the rest), each with a `project` argument naming the folder; a call that needs the person answers with what it
+  would do, and goes ahead when called again with `confirm: true`.

@@ -19,6 +19,8 @@ import {
 } from '../api'
 import AgentPane from '../components/project/AgentPane.vue'
 import FileTree from '../components/project/FileTree.vue'
+import FolderView from '../components/project/FolderView.vue'
+import TypedForm from '../components/project/TypedForm.vue'
 import MediaViewer from '../components/project/MediaViewer.vue'
 import ProjectFilm from '../components/project/ProjectFilm.vue'
 import ReadyView from '../components/project/ReadyView.vue'
@@ -145,6 +147,9 @@ const media = computed(() => (path.value && MEDIA.has(kindOf(path.value)) ? kind
  *  chapter's folder, the timeline docked under any file of a shot. */
 const projectView = ref<'view' | 'source' | 'start'>('view')
 watch(path, () => (projectView.value = 'view'))
+/** A typed file opens as its form; Source is the exact text the agent reads and writes. */
+const editAs = ref<'form' | 'source'>('form')
+const folderView = computed(() => (['characters', 'locations', 'props', 'style', 'inbox', 'film'].includes(path.value.replace(/\/$/, '')) ? path.value.replace(/\/$/, '') : ''))
 const prepared = computed(() => (status.value?.chapters.length ?? 0) > 0)
 const film = computed(() => {
   const found = /^shots(?:\/([^/]+))?\/?$/.exec(path.value)
@@ -245,7 +250,7 @@ watch(live, (now, before) => {
           <strong>{{ p.title }}</strong>
           <span class="muted mono">{{ p.slug }} · {{ p.engine }}</span>
           <span v-if="p.error" class="fail">{{ p.error }}</span>
-          <span v-else class="muted">{{ p.chapters }} chapters · {{ p.shots }} shots · {{ p.members }} members</span>
+          <span v-else class="muted">{{ p.chapters }} chapters · {{ p.shots }} shots · {{ p.members }} members{{ p.live ? ` · ${p.live} running` : '' }}</span>
         </RouterLink>
       </li>
     </ul>
@@ -292,7 +297,24 @@ watch(live, (now, before) => {
       <template v-if="path !== 'project.md' || projectView === 'source'">
         <ProjectFilm v-if="film" :slug="slug" :chapter="film.chapter" focus="" :viewer="true" :version="version" @open="openPath" @noted="note = $event" />
         <MediaViewer v-else-if="media" :slug="slug" :path="path" :kind="media" :target="target" :version="version" @changed="loadProject" />
-        <SourceEditor v-else-if="open" :key="open.path" :slug="slug" :file="open" @saved="loadProject" @reload="loadProject" />
+        <FolderView
+          v-else-if="folderView"
+          :slug="slug"
+          :path="folderView"
+          :nodes="nodes"
+          :targets="status?.made?.targets ?? {}"
+          :version="version"
+          @open="openPath"
+          @changed="loadProject"
+        />
+        <template v-else-if="open">
+          <nav v-if="open.data" class="views seg">
+            <button :class="{ on: editAs === 'form' }" @click="editAs = 'form'">Form</button>
+            <button :class="{ on: editAs === 'source' }" @click="editAs = 'source'">Source</button>
+          </nav>
+          <TypedForm v-if="open.data && editAs === 'form'" :key="`form-${open.path}`" :slug="slug" :file="open" :version="version" @saved="loadProject" @reload="loadProject" />
+          <SourceEditor v-else :key="open.path" :slug="slug" :file="open" @saved="loadProject" @reload="loadProject" />
+        </template>
         <p v-else class="muted pad">Pick a file in the tree.</p>
       </template>
       <ProjectFilm v-if="shotOf" :slug="slug" :chapter="shotOf.chapter" :focus="shotOf.shot" :viewer="false" :version="version" @open="openShot" />

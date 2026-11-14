@@ -32,6 +32,7 @@ from difflab.core.settings import (
     JudgeSettings,
     RestoreSettings,
     RetimeSettings,
+    SpeechSettings,
     VlmSettings,
 )
 from difflab.core.types import Clip, Frame
@@ -824,6 +825,33 @@ def _judged_cast(inputs: dict[str, Any], cast: list[str], kind: str) -> dict[str
         return compiler.judged_cast(store.members_of(connection, int(inputs["production"])), cast, kind)
 
 
+def _heard(clip: Path, said: list[str]) -> dict[str, Any]:
+    """The clip's transcript and how much of each scripted line it says. Reported only, never failing a clip, until a
+    threshold is measured against planted faults."""
+    from difflab.screenplay import settings as chosen
+    from difflab.tools import transcribe
+
+    speech, _ = chosen.effective("transcribe")
+    assert isinstance(speech, SpeechSettings)
+    try:
+        segments = transcribe.transcribe(clip, speech)
+    except (RuntimeError, OSError, ValueError) as problem:
+        ui.note(f"judge · clip: no transcript ({problem})")
+        return {}
+    heard = " ".join(s.text for s in segments)
+    return {
+        "transcript": heard,
+        "lines": [{"line": line, "share": round(transcribe.share(line, heard), 2)} for line in said],
+    }
+
+
+def run_transcribe(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    from difflab.tools import transcribe
+
+    segments = transcribe.transcribe(_path(inputs["path"]), SpeechSettings(**settings))
+    return {"segments": [[s.start, s.end, s.text] for s in segments], "text": " ".join(s.text for s in segments)}
+
+
 def run_judge(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     chosen = JudgeSettings(**settings)
     kind = str(inputs["kind"])
@@ -861,6 +889,8 @@ def run_judge(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any
     )
     passed = verdict.score >= chosen.gate
     out = {**verdict.data(), "gate": chosen.gate, "retries": chosen.retries, "passed": passed}
+    if kind == "clip" and inputs.get("said"):
+        out |= _heard(_path(inputs["path"]), [str(line) for line in inputs["said"]])
     prompt = str(inputs.get("prompt") or "")
     # The rewrite edits an H3 caption's sections; an LTX prompt is retaken on a new seed as it stands.
     if kind != "clip" or passed or not prompt or "subject_definitions:" not in prompt:
@@ -938,4 +968,5 @@ RUNNERS: dict[str, Runner] = {
     "judge": run_judge,
     **PLAN_RUNNERS,
     **PROJECT_RUNNERS,
+    "transcribe": run_transcribe,
 }

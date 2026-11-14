@@ -20,6 +20,7 @@ function size(bytes: number) {
 const ABOUT: Record<DiskRow['id'], [title: string, note: (d: Disk, r: DiskRow) => string]> = {
   models: ['Models', () => 'Every downloaded model file. Delete them one by one under Downloads.'],
   results: ['Results', () => 'Finished pictures and videos, and uploaded files. Kept forever; delete them in the Gallery.'],
+  projects: ['Projects', () => 'Every project folder under output/projects/: its text, the pictures and clips made into it, its history and trash. Delete a project on its page.'],
   made: ['Production shots', () => 'What productions show: keyframes, clips and the frames chained shots hand on. They go when a production sits idle for a week.'],
   steps: ['Step cache', (d) => `Renders and edits nothing shown points at, kept so the same job does not run twice. Cleaned to ${size(d.blob_budget)} automatically; clearing means a repeated job renders again.`],
   vlm: ['VLM prompt cache', (d) => `Prompt openings the VLM has already read, so it can skip them. Capped at ${size(d.vlm_budget)}; clearing makes the next director and judge calls read from scratch.`],

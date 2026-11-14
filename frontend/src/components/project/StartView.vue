@@ -62,6 +62,15 @@ const format = (field: string, value: unknown) => act(() => projectFormat(props.
 const label = (path: string, kind: string, name: string) => act(() => labelPhoto(props.slug, path, kind, name))
 const remove = (path: string) => act(() => deleteProjectFile(props.slug, path))
 const guess = () => act(() => describeProject(props.slug), 'the director is looking at the photos; the guesses fill in when it is done')
+/** Every unlabelled photo labelled as the VLM guessed it: its kind, and the member it likely shows. */
+const useGuesses = () =>
+  act(async () => {
+    for (const p of start.value?.photos ?? []) {
+      if (p.kind || !p.guess.kind || !KINDS.includes(p.guess.kind)) continue
+      await labelPhoto(props.slug, p.path, p.guess.kind, p.guess.likely?.[0] ?? '')
+    }
+  })
+const guessed = computed(() => (start.value?.photos ?? []).some((p) => !p.kind && p.guess.kind && KINDS.includes(p.guess.kind)))
 const frames = (path: string) => act(() => framesOf(props.slug, path), 'the video is in sharp frames beside it')
 async function dropped(event: DragEvent) {
   dragging.value = false
@@ -148,6 +157,7 @@ const prepare = () =>
         <h5>Photos</h5>
         <span class="muted">drop pictures or a video here; say what each shows</span>
         <button class="quiet" :disabled="busy || !start.photos.length" @click="guess">Guess</button>
+        <button v-if="guessed" class="quiet" :disabled="busy" @click="useGuesses">Use the guesses</button>
         <label class="quiet pick">add<input type="file" multiple accept="image/*,video/*" @change="picked" /></label>
       </div>
       <div class="body">

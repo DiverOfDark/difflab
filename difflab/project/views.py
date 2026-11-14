@@ -289,3 +289,53 @@ def _frame_at(path: Any, at: float) -> Any:
         if chosen is None:
             raise ValueError(f"{path} has no frames")
         return chosen.to_image().convert("RGB")
+
+
+# --- settling a conflict between the story and a picture ------------------------------------------------
+def settle(slug: str, member_id: str, says: str, keep: str) -> list[str]:
+    """Keep the picture: every plot's sentences rewritten. Keep the story: the card's trait replaced. Leave it: the
+    quote under the card's ## Settled. One history step; the finding is dropped from conflicts.md."""
+    from difflab.project.book import FolderBook
+
+    project = load.read(slug)
+    member = project.member(member_id)
+    if member is None or not member.path:
+        raise LookupError(f"no member {member_id!r}")
+    record = project.records.get(f"{member.folder}/{member.id}/conflicts.md") or {}
+    findings = dict(record.get("findings") or {})
+    texts = list(findings.get("texts") or [])
+    found = next((t for t in texts if str(t.get("novel_says")) == says), None)
+    if found is None:
+        raise LookupError(f"no conflict of {member_id} says {says!r}")
+    step = files.step_id("person")
+    changed: list[str] = []
+    if keep == "picture":
+        for chapter in project.chapters:
+            text = (layout.root(slug) / chapter.path).read_text()
+            rewritten = text
+            for sentence, rewrite in found.get("lines") or []:
+                rewritten = rewritten.replace(str(sentence), str(rewrite))
+            if rewritten != text:
+                files.write_text(slug, chapter.path, rewritten, step, "person")
+                changed.append(chapter.path)
+    elif keep == "story":
+        trait = dict(found.get("novel_trait") or {})
+        replaces = str(trait.pop("replaces", "") or "")
+        rows = member.file.traits
+        at = next((i for i, row in enumerate(rows) if row.get("phrase") == replaces), None)
+        new = {k: str(trait.get(k, "")) for k in formats.TRAIT_COLUMNS}
+        if at is None:
+            rows.append(new)
+        else:
+            rows[at] = new
+        files.write_text(slug, member.path, member.file.text(member.folder_kind), step, "person")
+        changed.append(member.path)
+    elif keep == "leave":
+        member.file.settled.append(says)
+        files.write_text(slug, member.path, member.file.text(member.folder_kind), step, "person")
+        changed.append(member.path)
+    else:
+        raise ValueError("keep is picture, story or leave")
+    findings["texts"] = [t for t in texts if t is not found]
+    FolderBook(slug).conflicts(load.read(slug).member(member_id) or member, findings)
+    return changed

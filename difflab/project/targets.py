@@ -59,6 +59,7 @@ class Target:
     reads: list[str] = field(default_factory=list)  # other targets it is made from
     seconds: float = 0.0  # of film, for a clip's estimate
     blocked: str = ""  # why it cannot be made now
+    compiled: str = ""  # a clip's caption before any rewrite of the judge's: what its state is worked out from
     state: str = MISSING
     fingerprint: str = ""
 
@@ -302,8 +303,8 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
                 if entry.file.seed is not None
                 else int(record(path).get("seed") or int(video.data()["seed"]) + shot.position)
             )
-            text = caption.prompt if caption is not None else ""
-            text = productions.revised(json.dumps(record(path).get("verdict") or {}), text)
+            compiled = caption.prompt if caption is not None else ""
+            text = productions.revised(json.dumps(record(path).get("verdict") or {}), compiled)
             scene = words.SENTENCES["scene_frame"].split(":")[0].removeprefix("{picture} ")
             inputs = {
                 **common, "opening": opening, "canvas": canvas,
@@ -327,14 +328,17 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
                 Job("render_shot", inputs, {"video": video.data(), "continuity": continuity.data(), **engine},
                     f"{layout.stem_of(entry.path)}: {shot.action or text[:48]}"),
                 *(judge({"kind": "clip", "path": From(path, "chunk"), "prompt": From(path, "prompt"),
-                         "purpose": shot.action, "arrangement": str(shot.plan.get("closing", "")), "cast": cast,
+                         "caption": compiled, "purpose": shot.action,
+                         "arrangement": str(shot.plan.get("closing", "")), "cast": cast,
                          **compiler.judged_cast(rows.cast, cast, "clip"),
                          "pictures": planner.pictures_from(rows, " ".join(f"{{{m}}}" for m in cast),
                                                            worn=planner._worn(resolved, shot, end=True),
                                                            formed=set(ended)),
-                         "looks": changed[0], "becomes": changed[1], **({"forms": ended} if ended else {})},
+                         "looks": changed[0], "becomes": changed[1], **({"forms": ended} if ended else {}),
+                         **({"said": [str(d["line"]) for d in shot.plan.get("dialogue", [])]}
+                            if shot.plan.get("dialogue") else {})},
                         f"{layout.stem_of(entry.path)}: judge the clip") if cast or shot.action else []),
-            ], chapter=chapter.stem, shot=entry.path, reads=reads, seconds=shot.seconds,
+            ], chapter=chapter.stem, shot=entry.path, reads=reads, seconds=shot.seconds, compiled=compiled,
                 blocked="no caption: the shot does not compile" if caption is None else "")  # fmt: skip
             previous = path
         clips = [f"{e.base}.clip.mp4" for e in chapter.shots]
@@ -390,7 +394,10 @@ def fingerprint(target: Target, plan_: Plan) -> str:
             return files.sha(found) if found.is_file() else f"absent:{item}"
         return item
 
-    shape = [[job.tool, value(job.inputs), job.settings] for job in target.jobs]
+    def inputs(job: Job) -> dict[str, Any]:
+        return {**job.inputs, "prompt": target.compiled} if job.tool == "render_shot" else job.inputs
+
+    shape = [[job.tool, value(inputs(job)), job.settings] for job in target.jobs]
     return hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()[:20]
 
 

@@ -22,6 +22,7 @@ from difflab.core.settings import (
     RestoreSettings,
     RetimeSettings,
     Settings,
+    SpeechSettings,
     VlmSettings,
 )
 from difflab.models.ltx25.settings import LtxSettings
@@ -95,4 +96,5 @@ TOOLS: tuple[Tool, ...] = (
     Tool("describe_inbox", 1, ("describe",), None, "a project's unplaced photos: what each shows, who it likely is"),
     Tool("cut_reference", 1, ("load VLM", "find", "cut"), DirectorSettings, "one member cut out of one photo"),
     Tool("check_project", 1, ("load VLM", "rule"), DirectorSettings, "a project's plan or cast against the story"),
+    Tool("transcribe", 1, ("load", "transcribe"), SpeechSettings, "speech to timed text, Whisper large-v3-turbo"),
 )

@@ -296,7 +296,8 @@ LIVE_LOG = "serve.log"  # still open: unlinked, its space comes back only when t
 PROFILES = config.OUTPUT_DIR / "profiles"
 _RESULTS = ("images", "videos", "assets")
 _RECORDS = ("runs", "backups", config.POD_ENDED.name)
-_KNOWN = {BLOBS.name, config.VLM_DISK_CACHE_DIR.name, LOGS.name, PROFILES.name, *_RESULTS, *_RECORDS}
+PROJECTS = config.OUTPUT_DIR / "projects"
+_KNOWN = {BLOBS.name, config.VLM_DISK_CACHE_DIR.name, LOGS.name, PROFILES.name, PROJECTS.name, *_RESULTS, *_RECORDS}
 # What a production, a gallery entry or a run not yet settled would lose: clearing the step cache keeps these.
 _SHOWN = (
     *_GIVEN,
@@ -350,6 +351,7 @@ def usage() -> dict[str, object]:
     rows = [
         {"id": "models", "bytes": scan_cache_dir(HF_HUB_CACHE).size_on_disk + _bytes(hub.URL_CACHE), "free": 0},
         {"id": "results", "bytes": _bytes(*(out / name for name in _RESULTS)), "free": 0},
+        {"id": "projects", "bytes": _bytes(PROJECTS), "free": 0},
         {"id": "made", "bytes": sum(entry[1] for entry in blobs if entry[4]) + kept_tools, "free": 0},
         {"id": "steps", "bytes": step_free, "free": step_free},
         {"id": "vlm", "bytes": _bytes(config.VLM_DISK_CACHE_DIR), "free": _bytes(config.VLM_DISK_CACHE_DIR)},
