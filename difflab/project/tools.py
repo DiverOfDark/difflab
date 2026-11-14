@@ -503,11 +503,15 @@ def worklist(slug: str, path: str = "") -> str:
 
 
 def _make(slug: str, given: dict[str, Any], allowed: bool) -> Follow | Answer:
+    if allowed:
+        from difflab.project.book import FolderBook
+
+        FolderBook(slug).notes(run=True)  # allowing the agent's first render is the person's Run
     try:
         made = build.make(slug, [str(p) for p in given.get("paths") or [""]], given.get("what") or None,
                           bool(given.get("fresh")), "agent", allowed)  # fmt: skip
     except build.Stop as stop:
-        if stop.waits in ("run", "bible", "keyframes"):
+        if stop.waits in ("bible", "keyframes"):
             return Answer(f"Nothing was queued: {stop}. Tell the person it waits for them, and stop.")
         raise Ask(f"{stop}. Allow it?") from None
     if not made.runs:
