@@ -229,6 +229,8 @@ class ProjectFile:
 def aspect_of(said: Any) -> float | None:
     if isinstance(said, (int, float)) and not isinstance(said, bool) and said > 0:
         return float(said)
+    if re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", str(said)) and float(said) > 0:
+        return float(said)
     found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*[:x/]\s*(\d+(?:\.\d+)?)\s*", str(said))
     if found and float(found.group(2)) > 0:
         return float(found.group(1)) / float(found.group(2))

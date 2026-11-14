@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   createProject,
+  draftProject,
   listProjects,
   projectFile,
   projectMedia,
@@ -189,6 +190,45 @@ const problemsAt = computed(() => {
 })
 const media = computed(() => (path.value && MEDIA.has(kindOf(path.value)) ? kindOf(path.value) : ''))
 const errors = computed(() => status.value?.errors ?? 0)
+
+/** What can be drafted from the open path: the bible and every chapter from project.md, one chapter from its plot
+ *  or its shots folder. */
+const drafts = computed(() => {
+  const p = path.value
+  if (p === 'project.md') return [{ label: 'Draft bible', what: 'bible' as const, chapter: '' }, { label: 'Draft all shots', what: 'shots' as const, chapter: '' }]
+  const plot = /^plot\/(.+)\.plot\.md$/.exec(p) ?? /^shots\/([^/]+)\/?$/.exec(p)
+  return plot ? [{ label: 'Draft shots', what: 'shots' as const, chapter: plot[1] }] : []
+})
+const fresh = ref(false)
+const drafting = ref(false)
+async function draft(what: 'bible' | 'shots', chapter: string) {
+  drafting.value = true
+  try {
+    await draftProject(slug.value, what, chapter, fresh.value)
+    status.value = await projectStatus(slug.value)
+    problem.value = ''
+  } catch (failure) {
+    problem.value = String(failure instanceof Error ? failure.message : failure)
+  }
+  drafting.value = false
+}
+const live = computed(() => status.value?.runs ?? [])
+watch(live, (now, before) => {
+  if (before?.length && !now.length) void loadProject()
+})
+let statusPoll: ReturnType<typeof setInterval> | undefined
+watch(
+  slug,
+  (now) => {
+    clearInterval(statusPoll)
+    if (now)
+      statusPoll = setInterval(async () => {
+        if (!document.hidden && slug.value) status.value = await projectStatus(slug.value).catch(() => status.value)
+      }, 5000)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearInterval(statusPoll))
 </script>
 
 <template>
@@ -244,6 +284,10 @@ const errors = computed(() => status.value?.errors ?? 0)
         <span class="mono">{{ path || 'nothing open' }}</span>
         <span v-if="open?.made" class="muted">written by the engine</span>
         <span class="muted">{{ errors ? `${errors} error${errors === 1 ? '' : 's'} in the project` : 'lint clean' }}</span>
+        <span v-if="drafts.length" class="actions">
+          <label class="muted" title="ask the planner again instead of reusing its answers"><input v-model="fresh" type="checkbox" /> fresh</label>
+          <button v-for="d in drafts" :key="d.label" :disabled="drafting || live.length > 0" @click="draft(d.what, d.chapter)">{{ d.label }}</button>
+        </span>
       </header>
       <p v-if="problem" class="fail">{{ problem }}</p>
       <div v-if="media === 'picture'" class="media"><img :src="projectMedia(slug, path)" :alt="path" /></div>
@@ -260,6 +304,12 @@ const errors = computed(() => status.value?.errors ?? 0)
       </template>
       <p v-else class="muted">Pick a file in the tree.</p>
     </section>
+    <footer class="activity mono">
+      <template v-if="live.length">
+        <RouterLink v-for="r in live" :key="r.id" :to="`/runs/${r.id}`">{{ r.title }} · {{ r.done }}/{{ r.total }}{{ r.now ? ` · ${r.now}` : '' }}</RouterLink>
+      </template>
+      <span v-else class="muted">nothing of this project is queued</span>
+    </footer>
   </main>
 </template>
 
@@ -302,8 +352,28 @@ const errors = computed(() => status.value?.errors ?? 0)
 .project {
   display: grid;
   grid-template-columns: minmax(220px, 280px) 1fr;
+  grid-template-rows: 1fr auto;
   height: calc(100dvh - 56px);
   min-height: 0;
+}
+.activity {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding: 6px var(--space-2);
+  font-size: var(--text-xs);
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+.actions button {
+  padding: 3px 10px;
 }
 .tabs {
   display: none;
@@ -436,7 +506,7 @@ const errors = computed(() => status.value?.errors ?? 0)
 @media (max-width: 760px) {
   .project {
     grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto 1fr auto;
   }
   .tabs {
     display: flex;

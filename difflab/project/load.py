@@ -303,14 +303,15 @@ def rows(project: Project) -> Loaded:
             drawn = record is not None and record.get("tool") == "draw_reference"
             picture.drawn = drawn
             pictured = pictured or not drawn
-            artifact, size, quality = _handed(project, picture.path, picture.role, cast_area)
+            cut = record is not None  # the cut or the drawing sized it already
+            artifact, size, quality = _handed(project, picture.path, picture.role, 0 if cut else cast_area)
             width, height = files.picture_size(target)
             photo = str((record or {}).get("photo") or layout.output_relative(project.slug, picture.path))
             photos += [] if photo in photos else [photo]
             plate = None
             approved = (project.record(picture.plate) or {}).get("state") == "approved" if picture.plate else False
             if picture.plate is not None and (project.given(picture.plate) or approved):
-                plate = _handed(project, picture.plate, picture.role, cast_area)[0]
+                plate = _handed(project, picture.plate, picture.role, 0 if cut else cast_area)[0]
             reference = store.Reference(
                 id=len(references) + 1, state=STATES.get(str((record or {}).get("state")), store.PINNED),
                 wanted_key=(record or {}).get("key"), artifact=artifact, current_job=None, review="",
@@ -410,9 +411,11 @@ def rows(project: Project) -> Loaded:
         plans[str(chapter_id)] = {"ambience": chapter.file.ambience, "story": events, "opening_arrangement": opening}
     engine = ltx_config.ENGINE if project.meta.engine == "ltx-2.5" else ""
     canvas_now = canvas(project)
+    noted = [str(p) for p in project.notes.get("photos", [])]
     manifest = {
         "engine": engine, "canvas": canvas_now, "seconds": most, "tail": True,
-        "budget": knobs.DIRECTOR_REFERENCE_ROWS, "photos": photos, "aspect": project.meta.aspect,
+        "budget": knobs.DIRECTOR_REFERENCE_ROWS,
+        "photos": [*noted, *(p for p in photos if p not in noted)], "aspect": project.meta.aspect,
         "opening_arrangement": plans.get("1", {}).get("opening_arrangement", ""), "chapter_plans": plans,
     }  # fmt: skip
     production = store.Production(
@@ -429,9 +432,16 @@ def rows(project: Project) -> Loaded:
         chosen = settings(project, "render_ltx")
         assert isinstance(chosen, LtxSettings)
         version = chosen.version()
-    built = Rows(production, members, references, chapters, shots, keyframes, castings, continuity, version)
+    # The cut's own order: it is the order a chunk presents the crops it holds.
+    ranked = sorted(references, key=lambda r: (_order(project, reference_paths[r.id]), r.id))
+    built = Rows(production, members, ranked, chapters, shots, keyframes, castings, continuity, version)
     return Loaded(project, built, shot_paths, {p: i for i, p in shot_paths.items()}, chapter_ids, member_ids,
                   reference_paths, casting_looks)  # fmt: skip
+
+
+def _order(project: Project, path: str) -> int:
+    record = project.records.get(path) or {}
+    return int(record["order"]) if "order" in record else 1_000_000
 
 
 def _made(record: dict[str, Any] | None, artifact: str | None, given: bool) -> dict[str, Any]:
@@ -519,7 +529,7 @@ def _handed(project: Project, path: str, role: str, canvas_area: int) -> tuple[s
     target = project.file(path)
     width, height = files.picture_size(target)
     budget = min(BUDGET.get(role, knobs.DIRECTOR_VIEW_PIXELS), canvas_area)
-    if width * height <= budget:
+    if not canvas_area or width * height <= budget:
         return layout.output_relative(project.slug, path), (width, height), float(width * height)
     box, size = crops.fitted(crops.Box(0, 0, width, height), budget, (width, height), canvas_area)
     made = key("project_reference", 1, sha=files.sha(target), box=list(box.pixels()), size=list(size))
