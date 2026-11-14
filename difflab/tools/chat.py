@@ -38,8 +38,8 @@ def reply(
     briefing: str = "",
 ) -> dict[str, Any]:
     """`conversation` stands in for the chat's own messages: `{"role", "text", "media", "thought", "calls"}`
-    each, as the OpenAI endpoint hands them over with the tools they may call. `briefing` follows the
-    system prompt."""
+    each, as the OpenAI endpoint hands them over with the tools they may call; without it the chat's own
+    effort stands in for `effort`. `briefing` follows the system prompt."""
     with store.connect() as connection:
         answer = chats.message(connection, message_id)
         if answer is None:
@@ -48,6 +48,9 @@ def reply(
         said = [one for one in chats.messages(connection, answer.chat_id) if one.id < message_id]
         chats.write(connection, message_id, state=chats.WRITING, text="", thinking="", error="")
     assert chat is not None
+    if conversation is None:
+        effort = chat.effort or None
+    think_tokens, keep_thinking = chat.think_tokens, chat.keep_thinking
     system = "\n\n".join(part for part in (chat.system or prompts.CHAT_SYSTEM_PROMPT, briefing) if part)
     usage: dict[str, int] = {}
     last = 0.0
@@ -75,6 +78,8 @@ def reply(
             effort=effort,
             tools=tools or (),
             usage={} if summarising else usage,
+            think_tokens=think_tokens,
+            keep_thinking=keep_thinking,
             **settings.generation() | ({"max_new_tokens": SUMMARY_TOKENS} if summarising else {}),
         )
 

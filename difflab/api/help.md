@@ -434,6 +434,23 @@ own pages; when they refuse, the chat gives a link to search in your browser, an
 
 Over MCP: the same tools, called by your own agent; `search_images`, `fetch_image` and `search_web` are the chat's only.
 
+# Change how much the chat thinks
+Each chat keeps its own thinking settings, so two chats can be compared side by side.
+
+In the page:
+1. Open the chat, then **thinking** under the title. It shows the effort, the budget, and whether past thinking is
+   dropped.
+2. **effort**: **off**, **low** (the default), **medium** or **xhigh**. Changing it in a chat that is under way makes
+   the next reply read the whole chat again, which is slow on a long one.
+3. **budget**: the most tokens one thought may run to, 512 to 32,768, 4,096 by default. A thought that reaches it is
+   closed there and the reply is written. The budget is held out of the context on every reply.
+4. **keep past thinking**: on by default. Off, a finished turn's thought leaves the prompt once you send your next
+   message; a turn still calling tools keeps its own. The chat fills more slowly, and the first reply after each of
+   your messages reads that turn's tool results again.
+
+Changes apply from the next reply. Over the OpenAI-compatible endpoint, `reasoning_effort` in the request sets the
+effort instead.
+
 # Use the VLM from other tools
 Chat with the VLM (talk to the model), or reach difflab from another program.
 

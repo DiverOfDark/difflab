@@ -960,6 +960,11 @@ export interface Chat extends ChatSummary {
   /** '' is `default_system`. */
   system: string
   default_system: string
+  /** '' answers without thinking. */
+  effort: '' | 'low' | 'medium' | 'xhigh'
+  think_tokens: number
+  /** false drops each finished turn's thought from the prompt. */
+  keep_thinking: boolean
   messages: ChatMessage[]
   queued: QueuedMessage[]
   /** A project's chat: per reply id, the files that reply changed. */
@@ -973,7 +978,10 @@ export const chatUndoReply = (id: number, message: number) =>
   json<Chat & { restored: string[] }>(chatUrl(id, `/messages/${message}/undo`), { method: 'POST' })
 export const startChat = () => json<Chat>('/api/chats', { method: 'POST' })
 export const readChat = (id: number) => json<Chat>(chatUrl(id))
-export const patchChat = (id: number, body: { title?: string; system?: string }) => json<Chat>(chatUrl(id), send('PATCH', body))
+export const patchChat = (
+  id: number,
+  body: { title?: string; system?: string; effort?: Chat['effort']; think_tokens?: number; keep_thinking?: boolean },
+) => json<Chat>(chatUrl(id), send('PATCH', body))
 export const chatCompact = (id: number) => json<Chat>(chatUrl(id, '/compact'), { method: 'POST' })
 export const chatAllow = (id: number, message: number, allowed: boolean) =>
   json<Chat>(chatUrl(id, `/allow/${message}`), post({ allowed }))
