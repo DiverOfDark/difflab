@@ -909,6 +909,8 @@ export interface ChatSummary {
   title: string
   created: number
   updated: number
+  /** The project whose agent the chat is; null for a general chat. */
+  project: string | null
 }
 
 export interface ToolCall {
@@ -960,10 +962,15 @@ export interface Chat extends ChatSummary {
   default_system: string
   messages: ChatMessage[]
   queued: QueuedMessage[]
+  /** A project's chat: per reply id, the files that reply changed. */
+  steps: Record<string, { step: string; files: string[] }>
 }
 
 const chatUrl = (id: number, rest = '') => `/api/chats/${id}${rest}`
-export const listChats = () => json<ChatSummary[]>('/api/chats')
+export const listChats = (project = '') => json<ChatSummary[]>(`/api/chats${project ? `?project=${encodeURIComponent(project)}` : ''}`)
+export const startProjectChat = (project: string) => json<Chat>('/api/chats', post({ project }))
+export const chatUndoReply = (id: number, message: number) =>
+  json<Chat & { restored: string[] }>(chatUrl(id, `/messages/${message}/undo`), { method: 'POST' })
 export const startChat = () => json<Chat>('/api/chats', { method: 'POST' })
 export const readChat = (id: number) => json<Chat>(chatUrl(id))
 export const patchChat = (id: number, body: { title?: string; system?: string }) => json<Chat>(chatUrl(id), send('PATCH', body))
@@ -972,8 +979,8 @@ export const chatAllow = (id: number, message: number, allowed: boolean) =>
   json<Chat>(chatUrl(id, `/allow/${message}`), post({ allowed }))
 export const deleteChat = (id: number) => json<unknown>(chatUrl(id), { method: 'DELETE' })
 /** With `queue`, a chat still working keeps the message until it is done. */
-export const sayInChat = (id: number, text: string, media: string[], queue = false) =>
-  json<Chat>(chatUrl(id, '/messages'), post({ text, media, queue }))
+export const sayInChat = (id: number, text: string, media: string[], queue = false, open = '', selection = '') =>
+  json<Chat>(chatUrl(id, '/messages'), post({ text, media, queue, open, selection }))
 export const chatUnqueue = (id: number, queued: number) => json<Chat>(chatUrl(id, `/queued/${queued}`), { method: 'DELETE' })
 export const chatSendQueued = (id: number) => json<Chat>(chatUrl(id, '/queued/send'), { method: 'POST' })
 export const chatAgain = (id: number) => json<Chat>(chatUrl(id, '/again'), { method: 'POST' })
@@ -1081,6 +1088,13 @@ export async function uploadToProject(slug: string, folder: string, chosen: File
   return json<{ placed: string[] }>(projectUrl(slug, `/upload?path=${encodeURIComponent(folder)}`), { method: 'POST', body: form })
 }
 export const projectFile = (slug: string, path: string) => json<ProjectFile>(projectUrl(slug, `/file?path=${encodeURIComponent(path)}`))
+export const projectHistory = (slug: string, path = '') =>
+  json<{ step: string; by: string; at: number; files: { path: string; how: string; to?: string }[] }[]>(
+    projectUrl(slug, `/history${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+  )
+export const projectVersionOf = (slug: string, step: string, path: string) =>
+  json<{ text: string | null }>(projectUrl(slug, `/version-of?step=${encodeURIComponent(step)}&path=${encodeURIComponent(path)}`))
+export const projectUndo = (slug: string, step: string, path = '') => json<{ restored: string[] }>(projectUrl(slug, '/undo'), post({ step, path }))
 export const projectStatus = (slug: string, path = '') =>
   json<ProjectStatus>(projectUrl(slug, `/status${path ? `?path=${encodeURIComponent(path)}` : ''}`))
 export const draftProject = (slug: string, what: 'idea' | 'bible' | 'shots', chapter = '', fresh = false, feedback = '') =>

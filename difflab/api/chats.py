@@ -14,15 +14,39 @@ from difflab.work import queue
 TITLE_WORDS = 8
 
 
-def listing() -> list[dict[str, Any]]:
-    with store.connect() as connection:
-        return [_summary(one) for one in chats.chats(connection)]
+CONTEXT_END = "\n\n---\n\n"  # after the context block a project's chat puts in front of what the person said
 
 
-def start() -> dict[str, Any]:
+def listing(project: str | None = None) -> list[dict[str, Any]]:
     with store.connect() as connection:
-        made = chats.add_chat(connection)
+        return [_summary(one) for one in chats.chats(connection, project)]
+
+
+def start(project: str | None = None) -> dict[str, Any]:
+    if project is not None:
+        from difflab.project import layout
+
+        if not (layout.root(project) / layout.PROJECT).is_file():
+            raise LookupError(f"no project {project!r}")
+    with store.connect() as connection:
+        made = chats.add_chat(connection, project=project)
     return one(made.id) or {}
+
+
+def undo_reply(chat_id: int, message_id: int) -> dict[str, Any]:
+    """Every file one reply of a project's agent changed, put back, with every later change to the same files."""
+    from difflab.project import files
+    from difflab.project import tools as project_tools
+
+    with store.connect() as connection:
+        found = chats.chat(connection, chat_id)
+    if found is None or not found.project:
+        raise LookupError("only a project's chat has replies to undo")
+    step = project_tools._memory(found.project, chat_id)["steps"].get(str(message_id))
+    if step is None:
+        raise ValueError("that reply changed no file")
+    restored = files.undo(found.project, str(step))
+    return {**_found(chat_id), "restored": restored}
 
 
 def one(chat_id: int) -> dict[str, Any] | None:
@@ -54,7 +78,21 @@ def one(chat_id: int) -> dict[str, Any] | None:
         "default_system": prompts.CHAT_SYSTEM_PROMPT,
         "messages": [message.data() for message in said],
         "queued": [waiting.data() for waiting in queued],
+        "project": found.project,
+        "steps": _steps(found),
     }
+
+
+def _steps(found: chats.Chat) -> dict[str, dict[str, Any]]:
+    """Per reply of a project's agent, its history step and the files it changed: what its Undo puts back."""
+    if not found.project:
+        return {}
+    from difflab.project import files
+    from difflab.project import tools as project_tools
+
+    kept = {step["step"]: [e["path"] for e in step["files"]] for step in files.history(found.project)}
+    steps = project_tools._memory(found.project, found.id)["steps"]
+    return {reply: {"step": step, "files": kept[step]} for reply, step in steps.items() if step in kept}
 
 
 def update(chat_id: int, fields: dict[str, Any]) -> dict[str, Any]:
@@ -71,12 +109,23 @@ def delete(chat_id: int) -> None:
         chats.delete_chat(connection, chat_id)
 
 
-def say(chat_id: int, text: str, media: list[str], queue: bool = False) -> dict[str, Any]:
+def say(
+    chat_id: int, text: str, media: list[str], queue: bool = False, open_path: str = "", selection: str = ""
+) -> dict[str, Any]:
     """The person's message, and a reply to it queued. With `queue`, a chat still working keeps the message until
-    it is done, where it would otherwise refuse it."""
+    it is done, where it would otherwise refuse it. In a project's chat the message is said after a context block:
+    the open file, what the person changed since the agent's last reply, what is on the card."""
     text = text.strip()
     if not text and not media:
         raise ValueError("say something, or attach something")
+    with store.connect() as connection:
+        found_chat = chats.chat(connection, chat_id)
+        first = not any(m.role == chats.USER for m in chats.messages(connection, chat_id))
+    if found_chat is not None and found_chat.project:
+        from difflab.project import tools as project_tools
+
+        block = project_tools.context(found_chat.project, chat_id, open_path, selection, first)
+        text = f"{block}{CONTEXT_END}{text}"
     files = [_under_output(name) for name in media]
     missing = [path.name for path in files if not path.is_file()]
     if missing:
@@ -92,7 +141,8 @@ def say(chat_id: int, text: str, media: list[str], queue: bool = False) -> dict[
             chats.say_queued(connection, chat_id)
             chats.add_message(connection, chat_id, chats.USER, text, paths)
             if not found.title:
-                title = " ".join(text.split()[:TITLE_WORDS]) or files[0].name
+                said = text.split(CONTEXT_END, 1)[-1]
+                title = " ".join(said.split()[:TITLE_WORDS]) or files[0].name
                 chats.update_chat(connection, chat_id, title=title)
     return _found(chat_id) if kept else _answer(chat_id)
 
@@ -193,6 +243,7 @@ def _summary(chat: chats.Chat) -> dict[str, Any]:
         "title": chat.title,
         "created": chat.created_at,
         "updated": chat.updated_at,
+        "project": chat.project,
     }
 
 

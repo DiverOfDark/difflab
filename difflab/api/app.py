@@ -830,13 +830,22 @@ async def settings_impact(request: Request) -> dict[str, Any]:
 
 # --- chats -------------------------------------------------------------------------------------
 @app.get("/api/chats")
-def list_chats() -> list[dict[str, Any]]:
-    return chats.listing()
+def list_chats(project: str | None = None) -> list[dict[str, Any]]:
+    """The general chats, or one project's."""
+    return chats.listing(project)
 
 
 @app.post("/api/chats")
-def start_chat() -> dict[str, Any]:
-    return chats.start()
+async def start_chat(request: Request) -> dict[str, Any]:
+    """`project` binds the chat to a project: its agent, with the project's tools."""
+    body = dict(await request.json()) if (await request.body()) else {}
+    return _chatting(lambda: chats.start(str(body["project"]) if body.get("project") else None))
+
+
+@app.post("/api/chats/{chat_id}/messages/{message_id}/undo")
+def chat_undo_reply(chat_id: int, message_id: int) -> dict[str, Any]:
+    """Every file that reply of a project's agent changed, put back."""
+    return _chatting(lambda: chats.undo_reply(chat_id, message_id))
 
 
 @app.get("/api/chats/{chat_id}")
@@ -866,7 +875,16 @@ async def say_in_chat(chat_id: int, request: Request) -> dict[str, Any]:
     `queue`, a chat still working keeps the message and says it when it is done."""
     body = await request.json()
     media = [str(m) for m in body.get("media") or []]
-    return _chatting(lambda: chats.say(chat_id, str(body.get("text", "")), media, bool(body.get("queue"))))
+    return _chatting(
+        lambda: chats.say(
+            chat_id,
+            str(body.get("text", "")),
+            media,
+            bool(body.get("queue")),
+            str(body.get("open") or ""),
+            str(body.get("selection") or ""),
+        )
+    )
 
 
 @app.post("/api/chats/{chat_id}/queued/send")
