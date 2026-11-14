@@ -96,6 +96,11 @@ def expand(plan: Plan, paths: list[str], what: str | None) -> list[Target]:
                 if chapter is None or target.chapter == chapter or shown:
                     out[target.path] = target
             continue
+        if path.split("/")[0] in layout.FOLDERS:
+            folder, name = path.split("/")[0], path.split("/")[-1]
+            raise LookupError(
+                f"{path} is no member yet: write its {name}.{layout.FOLDERS[folder]}.md first, then make it"
+            )
         raise LookupError(f"nothing is made at {path!r}: a target, a member folder, a chapter, or the project")
     return list(out.values())
 

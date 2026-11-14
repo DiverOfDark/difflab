@@ -214,7 +214,7 @@ def call(slug: str, chat: int, reply: int, name: str, given: dict[str, Any], all
         inputs["step"] = step_of(slug, chat, reply)
         return _queued(slug, "cut_reference", inputs, f"cut {given['member']} · {given['role']}", "cut")
     if name == "guide":
-        return Answer(guide(str(given.get("topic") or "")))
+        return Answer(guide_once(slug, chat, str(given.get("topic") or "")))
     raise LookupError(f"no project tool {name!r}")
 
 
@@ -276,6 +276,29 @@ def _outputs(run: dict[str, Any]) -> dict[str, Any]:
     with store.connect() as connection:
         jobs = store.jobs_of(connection, str(run["id"]))
     return dict(jobs[-1].outputs) if jobs else {}
+
+
+def photos_of(slug: str, given: list[str]) -> list[str]:
+    """Photos named by their path in the project, as the picture and clip tools take them: relative to output/."""
+    out = []
+    for path in given:
+        inside = path.strip().lstrip("/")
+        if not inside.startswith(("projects/", "assets/", "blobs/", "images/", "videos/")) and \
+                layout.resolve(slug, inside).is_file():  # fmt: skip
+            out.append(layout.output_relative(slug, inside))
+        else:
+            out.append(path)
+    return out
+
+
+def refuse_save(slug: str, save_to: str) -> None:
+    """A picture is never kept as the keyframe of a shot that opens on the shot before it: nothing would read it."""
+    if not save_to.endswith(".keyframe.png"):
+        return
+    shot = layout.resolve(slug, save_to.removesuffix(".keyframe.png") + ".shot.md")
+    if shot.is_file() and re.search(r"^opening:\s*(chain|refs)\s*$", shot.read_text(), re.M):
+        raise ValueError(f"{save_to} would be ignored: that shot opens on the one before it (opening: chain). "
+                         "Change its opening to keyframe first, if a drawn first frame is what it needs")  # fmt: skip
 
 
 def _save(slug: str, run: dict[str, Any], save_to: str) -> Answer:
@@ -485,7 +508,7 @@ def _make(slug: str, given: dict[str, Any], allowed: bool) -> Follow | Answer:
                           bool(given.get("fresh")), "agent", allowed)  # fmt: skip
     except build.Stop as stop:
         if stop.waits in ("run", "bible", "keyframes"):
-            return Answer(f"not queued: {stop}. Say what it waits for, and stop.")
+            return Answer(f"Nothing was queued: {stop}. Tell the person it waits for them, and stop.")
         raise Ask(f"{stop}. Allow it?") from None
     if not made.runs:
         return Answer("nothing to make: everything asked for is made and current" +
@@ -522,6 +545,18 @@ def _drafted(slug: str, spec: dict[str, Any]) -> str:
     lines.append(f"lint: {len(errors)} errors" if errors else "lint: clean")
     lines += [f"  {p.path}:{p.line} [{p.code}] {p.message}" for p in errors[:20]]
     return "\n".join(lines)
+
+
+def guide_once(slug: str, chat: int, topic: str) -> str:
+    """A guide not yet given in this chat; one already given is said to be above, so a chat cannot loop on them."""
+    memory = _memory(slug, chat)
+    wanted = topic.strip().lower().removesuffix(".md")
+    if wanted and wanted in memory["guides"]:
+        return f"The {wanted} guide is already above in this chat: use it, and go on with the task."
+    if wanted:
+        memory["guides"].append(wanted)
+        _remember(slug, chat, memory)
+    return guide(topic)
 
 
 def guide(topic: str) -> str:
