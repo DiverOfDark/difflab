@@ -782,7 +782,7 @@ def _plates(
                             + ", matching every listed trait",
                  "arrangement": f"{{{member.slug}}}, empty of people and animals" if place
                  else f"{{{member.slug}}} alone on a plain backdrop",
-                 "cast": [member.slug],
+                 "cast": [member.slug], **compiler.judged_cast([member], [member.slug], "reference picture"),
                  **({} if place else {"pictures": {member.slug: reference.artifact}})},
                 label=f"judge {member.slug} · {reference.role} plate", settings=verdicts.data(), for_kind="plate",
                 for_id=reference.id,

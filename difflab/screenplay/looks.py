@@ -12,6 +12,7 @@ from typing import Any
 from difflab import store
 from difflab.core.settings import JudgeSettings
 from difflab.screenplay import drawn, settings
+from difflab.screenplay.rows import Rows, rows_of
 
 SCOPE = "looks:{production}"
 
@@ -102,25 +103,27 @@ class Resolved:
 
 
 def resolve(connection: Any, production: store.Production) -> Resolved:
+    return resolve_rows(rows_of(connection, production))
+
+
+def resolve_rows(rows: Rows) -> Resolved:
     """A cut back returns each member to the look it had when the chapter's opening scene was left."""
-    members = store.members_of(connection, production.id)
+    members = rows.cast
     slugs = {member.id: member.slug for member in members}
     kinds = {member.slug: member.kind for member in members}
-    by_shot: dict[int, list[store.Casting]] = {}
-    for casting in store.castings_of_production(connection, production.id):
-        by_shot.setdefault(casting.shot_id, []).append(casting)
+    by_shot = rows.castings
     latest: dict[str, int | None] = {}
     looks: dict[int, Look] = {}
     placed: dict[int, dict[str, Placed]] = {}
     order: list[int] = []
-    for chapter in store.chapters_of(connection, production.id):
-        shots = store.shots_of(connection, chapter.id)
-        first = store.keyframe_of(connection, shots[0].id).provided if shots else None
+    for chapter in rows.chapters:
+        shots = rows.shots_of(chapter.id)
+        first = rows.keyframes[shots[0].id].provided if shots else None
         opening: dict[str, int | None] = {}
         in_opening = True
         for shot in shots:
             cut = str(shot.plan.get("cut", ""))
-            if shot.position and first and store.keyframe_of(connection, shot.id).provided == first:
+            if shot.position and first and rows.keyframes[shot.id].provided == first:
                 cut = "back"
             if shot.position and (cut == "new" or shot.scene != shots[0].scene):
                 in_opening = False
@@ -193,22 +196,32 @@ def _gaps(order: list[int], placed: dict[int, dict[str, Placed]]) -> dict[str, t
 
 # --- drawing a look ------------------------------------------------------------------------------
 def base_picture(connection: Any, member: store.Member) -> store.Reference | None:
+    return base_of(store.refs_of(connection, member.id))
+
+
+def base_of(references: list[store.Reference]) -> store.Reference | None:
     """What a look is drawn from when it starts from the bible: a body before a face, a cut before a drawing."""
-    own = [r for r in store.refs_of(connection, member.id) if r.artifact]
+    own = [r for r in references if r.artifact]
     own.sort(key=lambda r: (r.role == "face", r.generated, -r.quality))
     return own[0] if own else None
 
 
 def face_of(connection: Any, member: store.Member) -> store.Reference | None:
+    return face_in(member, store.refs_of(connection, member.id))
+
+
+def face_in(member: store.Member, references: list[store.Reference]) -> store.Reference | None:
     """A person's best face, handed to every look of it so a chain of edits keeps the face it began with."""
     if member.kind != "person":
         return None
-    faces = [r for r in store.refs_of(connection, member.id) if r.artifact and r.role == "face"]
+    faces = [r for r in references if r.artifact and r.role == "face"]
     return max(faces, key=lambda r: r.quality) if faces else None
 
 
 def draw(production_id: int, casting_ids: list[int], asked_by: str = "person") -> str:
     """A run drawing and judging these looks in film order, one whose source is in the run drawn from its job."""
+    from difflab.screenplay import compiler  # here: it reads this module
+
     with store.connect() as connection, store.transaction(connection):
         production = store.production(connection, production_id)
         if production is None:
@@ -305,6 +318,7 @@ def draw(production_id: int, casting_ids: list[int], asked_by: str = "person") -
                 {"production": production_id, "kind": "look picture",
                  "path": {"from_job": job.id, "output": "frame"},
                  "purpose": purpose, "arrangement": f"{{{member.slug}}} alone", "cast": [member.slug],
+                 **compiler.judged_cast([member], [member.slug], "look picture"),
                  "pictures": shown, "looks": {member.slug: look.text},
                  **({"forms": {member.slug: {**dataclasses.asdict(form), **({"was": was} if turned else {})}}}
                     if form is not None else {})},

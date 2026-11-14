@@ -25,12 +25,17 @@ def chosen(production_id: int) -> AssembleSettings:
 
 
 def joins(connection: Any, production: store.Production, shots: list[store.Shot]) -> dict[str, list[Any]]:
-    """Per join, the fade and whether the next shot opened on this one's handoff frame. A chained join keeps
-    its seam blend; any other crossfades only where the scene changes, and is a cut inside one."""
     continuity, _ = settings.effective("handoff", production.id)
     assert isinstance(continuity, Continuity)
-    assembling = chosen(production.id)
     sources = [store.keyframe_of(connection, shot.id).source for shot in shots]
+    return joins_of(continuity, chosen(production.id), sources, shots)
+
+
+def joins_of(
+    continuity: Continuity, assembling: AssembleSettings, sources: list[str], shots: list[store.Shot]
+) -> dict[str, list[Any]]:
+    """Per join, the fade and whether the next shot opened on this one's handoff frame. A chained join keeps
+    its seam blend; any other crossfades only where the scene changes, and is a cut inside one."""
     chained = [source == store.CHAINED for source in sources[1:]] + [False]
     fades = [
         continuity.crossfade if linked else assembling.crossfade if _boundary(shot, after) else 0.0
