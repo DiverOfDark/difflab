@@ -410,6 +410,15 @@ def fingerprint(target: Target, plan_: Plan, memo: dict[str, str] | None = None)
     return memo[target.path]
 
 
+def _waiting(record: dict[str, Any]) -> bool:
+    """Whether the job a queued record names will still run: one cancelled with its run never settles its target."""
+    if not record.get("job"):
+        return True
+    with store.connect() as connection:
+        job = store.job(connection, int(record["job"]))
+    return job is not None and not job.settled
+
+
 def states(plan_: Plan) -> None:
     """Each target's state, a target read by another first: a stale, missing or flagged input makes it stale."""
     project = plan_.loaded.project
@@ -428,7 +437,7 @@ def states(plan_: Plan) -> None:
         if target is None:
             return GIVEN if exists else MISSING
         target.fingerprint = fingerprint(target, plan_, prints)
-        if record.get("state") in (QUEUED, RUNNING):
+        if record.get("state") in (QUEUED, RUNNING) and _waiting(record):
             found = str(record["state"])
         elif exists and (not record or record.get("sha") != files.sha(project.file(path))):
             found = GIVEN

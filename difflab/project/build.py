@@ -288,7 +288,9 @@ def _queue(plan: Plan, chosen: list[Target], made: Made, asked_by: str, fresh: b
                     )  # fmt: skip
                     queued[target.path, index] = added.id
                     made.jobs += 1
-                ledger.put(slug, target.path, state="queued", fingerprint=target.fingerprint, at=time.time(),
+                # The fingerprint waits beside the record until the job delivers: a cancelled one leaves the file
+                # on disk described as it was made.
+                ledger.put(slug, target.path, state="queued", pending=target.fingerprint, at=time.time(),
                            job=queued[target.path, len(makers) - 1])  # fmt: skip
                 made.queued.append(target.path)
                 verdict = [j for j in target.jobs if j.tool == "judge"]
@@ -385,6 +387,7 @@ def _materialise(slug: str, path: str, job: store.Job, outputs: dict[str, Any], 
     seed = job.inputs.get("seed")
     ledger.put(
         slug, path, state="approved" if kept else "made", by="person" if kept else "", key=key, sha=files.sha(target),
+        fingerprint=previous.get("pending") or previous.get("fingerprint"),
         job=job.id, at=time.time(), seed=seed, tool=job.tool, outputs={k: v for k, v in outputs.items()
                                                                        if isinstance(v, str | int | float | list)},
         **({"size": outputs["size"]} if outputs.get("size") else {}),
