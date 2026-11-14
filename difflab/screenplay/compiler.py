@@ -1022,7 +1022,7 @@ def take_from(rows: Rows, chapter: store.Chapter, resolved: looks.Resolved | Non
             **refs_of(references, members, [str(p) for p in manifest.get("photos", [])]),
             **look_refs(resolved, members),
         },
-        opening=str(manifest.get("opening_arrangement", "")),
+        opening=str(planned.get("opening_arrangement", "")),
         ambience=str(planned.get("ambience", "")),
         seconds=float(manifest.get("seconds", 0.0)),
         tail=tail,

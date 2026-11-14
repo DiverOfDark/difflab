@@ -8,6 +8,7 @@ const route = useRoute()
 const SCREENS = [
   { to: '/quick', label: 'Take', here: (p: string) => p.startsWith('/quick') },
   { to: '/productions', label: 'Production', here: (p: string) => p.startsWith('/productions') },
+  { to: '/projects', label: 'Projects', here: (p: string) => p.startsWith('/projects') },
   { to: '/chat', label: 'Chat', here: (p: string) => p.startsWith('/chat') },
   { to: '/gallery', label: 'Gallery', here: (p: string) => p.startsWith('/gallery') },
   { to: '/runs', label: 'Runs', here: (p: string) => p.startsWith('/runs') },
@@ -51,7 +52,7 @@ onUnmounted(halt)
 </script>
 
 <template>
-  <div class="app" :class="{ pinned: route.path.startsWith('/chat') }">
+  <div class="app" :class="{ pinned: route.path.startsWith('/chat') || route.path.startsWith('/projects/') }">
     <header class="top">
       <div class="left">
         <RouterLink to="/" class="brand">

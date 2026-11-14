@@ -979,3 +979,65 @@ export const chatSendQueued = (id: number) => json<Chat>(chatUrl(id, '/queued/se
 export const chatAgain = (id: number) => json<Chat>(chatUrl(id, '/again'), { method: 'POST' })
 export const chatRewind = (id: number, message: number) => json<Chat>(chatUrl(id, `/rewind/${message}`), { method: 'POST' })
 export const chatStop = (id: number) => json<Chat>(chatUrl(id, '/stop'), { method: 'POST' })
+
+// --- projects: a folder under output/projects/ ---------------------------------------------------
+export interface ProjectSummary {
+  slug: string
+  title: string
+  engine?: string
+  chapters?: number
+  shots?: number
+  members?: number
+  updated?: number
+  error?: string
+}
+
+export interface ProjectNode {
+  path: string
+  type: string
+  size: number
+  mtime: number
+  problems: number
+}
+
+export interface ProjectProblem {
+  severity: 'error' | 'warning'
+  code: string
+  message: string
+  path: string
+  line: number
+}
+
+export interface ProjectFile {
+  path: string
+  type: string
+  text: string
+  sha: string
+  problems: ProjectProblem[]
+  /** Written by the engine: shown, never saved. */
+  made: boolean
+}
+
+export interface ProjectStatus {
+  slug: string
+  title: string
+  engine: string
+  chapters: { stem: string; title: string; shots: number; seconds: number }[]
+  members: number
+  shots: number
+  compiled: number
+  errors: number
+  warnings: number
+  problems: ProjectProblem[]
+}
+
+const projectUrl = (slug: string, rest = '') => `/api/projects/${encodeURIComponent(slug)}${rest}`
+export const listProjects = () => json<ProjectSummary[]>('/api/projects')
+export const createProject = (title: string, idea = '') => json<{ slug: string; title: string }>('/api/projects', post({ title, idea }))
+export const projectVersion = (slug: string) => json<{ version: string }>(projectUrl(slug, '/version'))
+export const projectTree = (slug: string) => json<{ version: string; nodes: ProjectNode[] }>(projectUrl(slug, '/tree'))
+export const projectFile = (slug: string, path: string) => json<ProjectFile>(projectUrl(slug, `/file?path=${encodeURIComponent(path)}`))
+export const projectStatus = (slug: string, path = '') =>
+  json<ProjectStatus>(projectUrl(slug, `/status${path ? `?path=${encodeURIComponent(path)}` : ''}`))
+/** A project file as the server serves it, for an <img> or a <video>. */
+export const projectMedia = (slug: string, path: string) => `/output/projects/${slug}/${path.split('/').map(encodeURIComponent).join('/')}`

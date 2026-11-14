@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from difflab import config
-from difflab.api import assets, chats, gallery, mcp, openai, runs, web
+from difflab.api import assets, chats, gallery, mcp, openai, projects, runs, web
 from difflab.core import hub, profiling
 from difflab.core.settings import Continuity, IngestSettings
 from difflab.models.minimax_h3.settings import VideoSettings
@@ -1159,7 +1159,7 @@ def run_file(run_id: str, path: str) -> FileResponse:
     return _under(config.RUNS_DIR / Path(run_id).name, path)
 
 
-SERVED_OUTPUT = ("blobs", "images", "videos")  # every path a job delivers, or an event names, is under one
+SERVED_OUTPUT = ("blobs", "images", "videos", "projects")  # every path a job delivers, or an event names, is under one
 
 
 @app.get("/api/results")
@@ -1197,7 +1197,7 @@ def output_file(path: str) -> FileResponse:
     # Not the rest of output/: it holds the database, with the saved Hugging Face and Civitai tokens,
     # and in the container the weights.
     folder, _, rest = path.partition("/")
-    if folder not in SERVED_OUTPUT:
+    if folder not in SERVED_OUTPUT or (folder == "projects" and ".difflab" in rest.split("/")):
         raise HTTPException(404, "no such file")
     return _under(config.OUTPUT_DIR / folder, rest)
 
@@ -1215,6 +1215,9 @@ def _job_from(data: Any) -> Job:
         return Job.of(data)
     except (TypeError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
+
+
+app.include_router(projects.router)
 
 
 # --- the page ------------------------------------------------------------------------------------
