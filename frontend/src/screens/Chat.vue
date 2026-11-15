@@ -531,9 +531,9 @@ function waiting(message: ChatMessage): string {
             </template>
           </div>
           <div v-if="queued.text" class="words">{{ queued.text }}</div>
-          <p class="status mono muted">{{ pending ? 'queued · sent when the reply is over' : 'queued' }}</p>
+          <p class="status mono muted">{{ queued !== chat.queued[0] ? 'queued · sent after the one before it is answered' : pending ? 'queued · sent when the reply is over' : 'queued' }}</p>
           <div class="actions">
-            <button v-if="!pending && queued === chat.queued[0]" class="quiet" :disabled="busy" title="send every queued message now" @click="sendQueued">send now</button>
+            <button v-if="!pending && queued === chat.queued[0]" class="quiet" :disabled="busy" title="send this one now; the rest follow, one after each reply" @click="sendQueued">send now</button>
             <button class="quiet" :disabled="busy" title="take it back into the box" @click="unqueue(queued, true)">edit</button>
             <button class="quiet" :disabled="busy" title="drop it" @click="unqueue(queued)">×</button>
           </div>
