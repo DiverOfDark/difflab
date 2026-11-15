@@ -220,13 +220,15 @@ def unqueue(connection: sqlite3.Connection, chat_id: int, queued_id: int) -> Non
     connection.execute("DELETE FROM chat_queued WHERE chat_id = ? AND id = ?", (chat_id, queued_id))
 
 
-def say_queued(connection: sqlite3.Connection, chat_id: int) -> int:
-    """Every queued message said, in the order queued; how many there were."""
-    waiting = queued(connection, chat_id)
+def say_queued(connection: sqlite3.Connection, chat_id: int) -> bool:
+    """The oldest queued message said; whether there was one."""
+    # One a turn: four said together carried 114 photos into a context that holds about 100, and a compaction
+    # summarised the first two unanswered.
+    waiting = queued(connection, chat_id)[:1]
     for one in waiting:
         add_message(connection, chat_id, USER, one.text, one.media)
-    connection.execute("DELETE FROM chat_queued WHERE chat_id = ?", (chat_id,))
-    return len(waiting)
+        unqueue(connection, chat_id, one.id)
+    return bool(waiting)
 
 
 def following(connection: sqlite3.Connection) -> list[Message]:

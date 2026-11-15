@@ -134,8 +134,8 @@ def decline(connection: sqlite3.Connection, chat_id: int) -> None:
 
 
 def deliver(connection: sqlite3.Connection, chat_id: int) -> bool:
-    """What the person queued while the chat worked, said and answered now that it has stopped on its own. A chat
-    stopped or failed keeps them queued. Inside the caller's transaction."""
+    """The oldest message the person queued while the chat worked, said and answered now that it has stopped on its
+    own; the next follows that answer. A chat stopped or failed keeps them queued. Inside the caller's transaction."""
     if any(one.state in (*chats.PENDING, chats.ASKING) for one in chats.messages(connection, chat_id)):
         return False
     if not chats.say_queued(connection, chat_id):

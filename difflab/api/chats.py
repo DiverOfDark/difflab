@@ -130,7 +130,8 @@ def say(
     chat_id: int, text: str, media: list[str], queue: bool = False, open_path: str = "", selection: str = ""
 ) -> dict[str, Any]:
     """The person's message, and a reply to it queued. With `queue`, a chat still working keeps the message until
-    it is done, where it would otherwise refuse it. In a project's chat the message is said after a context block:
+    it is done, where it would otherwise refuse it; so does one with messages still queued, whose oldest is said
+    instead. In a project's chat the message is said after a context block:
     the open file, what the person changed since the agent's last reply, what is on the card."""
     text = text.strip()
     if not text and not media:
@@ -155,8 +156,11 @@ def say(
         else:
             harness.decline(connection, chat_id)
             found = _open(connection, chat_id)
-            chats.say_queued(connection, chat_id)
-            chats.add_message(connection, chat_id, chats.USER, text, paths)
+            if chats.queued(connection, chat_id):
+                chats.queue(connection, chat_id, text, paths)
+                chats.say_queued(connection, chat_id)
+            else:
+                chats.add_message(connection, chat_id, chats.USER, text, paths)
             if not found.title:
                 said = text.split(CONTEXT_END, 1)[-1]
                 title = " ".join(said.split()[:TITLE_WORDS]) or files[0].name
@@ -171,7 +175,7 @@ def unqueue(chat_id: int, queued_id: int) -> dict[str, Any]:
 
 
 def send_queued(chat_id: int) -> dict[str, Any]:
-    """The queued messages said now, for a chat that was stopped or failed with them still waiting."""
+    """The oldest queued message said now, for a chat that was stopped or failed with them still waiting."""
     with store.connect() as connection, store.transaction(connection):
         _open(connection, chat_id)
         harness.decline(connection, chat_id)

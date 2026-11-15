@@ -415,10 +415,11 @@ In the page:
    **Allow** or **Decline**. Sending a new message instead declines it.
 5. **Stop** cancels the reply and any render the chat queued; a run the chat was only following goes on.
 6. While the model works, write the next message and press **Queue** (or Enter): it waits under the thread, dashed,
-   and is sent by itself once the reply and its tool calls are over. Several queued messages go together, in order,
-   and get one reply. **edit** takes one back into the box and **×** drops it. They survive closing the page. A reply
-   you stopped, or one that failed, leaves them waiting: **send now** sends them, and so does sending a new message,
-   which goes after them. A call waiting for **Allow** holds them until you answer it.
+   and is sent by itself once the reply and its tool calls are over. Several queued messages go one at a time, in order:
+   each gets its own reply and tool calls, and the next is sent when those are over. **edit** takes one back into
+   the box and **×** drops it. They survive closing the page. A reply you stopped, or one that failed, leaves them
+   waiting: **send now** sends the first and the rest follow, and so does sending a new message, which joins the
+   end of the queue. A call waiting for **Allow** holds them until you answer it.
 7. **context** under the title is how full the model's memory of the chat is. Past the mark, the next reply first
    summarises the chat, keeping your newest two messages and what followed them as they were; **compact** asks for
    that now, for example before changing subject. Older messages stay on the page, dimmed above a divider that
