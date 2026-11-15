@@ -118,7 +118,11 @@ def _due(chat: chats.Chat, said: list[chats.Message]) -> bool:
 
 def _compact(chat: chats.Chat, said: list[chats.Message], summarise: Callable[[list[Turn]], str]) -> chats.Chat:
     """The chat summarised up to its newest `config.CHAT_KEPT_TURNS` messages from the person, which stay as said."""
-    spoke = [one.id for one in said if one.role == chats.USER]
+    # Messages said in a row count once: three delivered from the queue together had the first summarised away
+    # unanswered, and the two kept left nothing of the work before them.
+    spoke = [
+        one.id for at, one in enumerate(said) if one.role == chats.USER and (not at or said[at - 1].role != chats.USER)
+    ]
     kept = config.CHAT_KEPT_TURNS if len(spoke) > config.CHAT_KEPT_TURNS else 1
     through = spoke[-kept] - 1 if spoke else 0
     if through > chat.summary_through:
