@@ -138,8 +138,8 @@ Drop the photos, say who each shows, rewrite the idea with the director, and Pre
 
 In the page:
 1. **Projects** → a title → **New project**. `project.md` opens as the start view.
-2. **Format**: title, engine (MiniMax H3 or LTX), aspect (16:9, or a number), length in seconds, shortest and
-   longest shot. Each field is saved into `project.md` as you leave it.
+2. **Format**: title, engine (MiniMax H3 or LTX), aspect (16:9, 9:16, 1:1, 4:3, 3:4 or 2.39:1; any other W:H or
+   number is typed into `project.md` as text), length in seconds, shortest and longest shot. Each field is saved into `project.md` as you leave it.
 3. **Photos**: drop pictures (or a video: **Frames** puts its sharp frames beside it). For each, pick its kind
    (character, location, prop, style) and type who or what it shows (`keeper`). **Guess** has the VLM say what
    each shows and who it likely is; **Use the guesses** labels every photo not labelled yet from them.

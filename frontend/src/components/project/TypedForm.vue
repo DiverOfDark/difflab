@@ -14,6 +14,7 @@ import {
   type ProjectProblem,
 } from '../../api'
 import { diff, type DiffLine } from '../../diff'
+import { aspectsWith } from '../../production'
 import MemberForm from './MemberForm.vue'
 import ShotForm from './ShotForm.vue'
 
@@ -168,7 +169,9 @@ const when = (t: number) => new Date(t * 1000).toLocaleString()
         <label
           >engine<select v-model="data.engine" @change="change(data)"><option value="minimax-h3">MiniMax H3</option><option value="ltx-2.5">LTX</option></select></label
         >
-        <label>aspect<input v-model="data.aspect_said" @change="change(data)" /></label>
+        <label
+          >aspect<select v-model="data.aspect_said" @change="change(data)"><option v-for="a in aspectsWith(data.aspect_said)" :key="a" :value="a">{{ a }}</option></select></label
+        >
         <label>length (s)<input v-model.number="data.target_seconds" type="number" @change="change(data)" /></label>
         <label>shortest shot<input v-model.number="data.shot_seconds[0]" type="number" @change="change(data)" /></label>
         <label>longest shot<input v-model.number="data.shot_seconds[1]" type="number" @change="change(data)" /></label>
