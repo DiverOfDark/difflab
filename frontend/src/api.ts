@@ -1111,6 +1111,14 @@ export interface MadeAnswer {
 const projectUrl = (slug: string, rest = '') => `/api/projects/${encodeURIComponent(slug)}${rest}`
 export const listProjects = () => json<ProjectSummary[]>('/api/projects')
 export const createProject = (title: string, idea = '') => json<{ slug: string; title: string }>('/api/projects', post({ title, idea }))
+export const deleteProject = (slug: string, title: string) => json<{ deleted: string }>(projectUrl(slug), send('DELETE', { title }))
+/** Everything but its trash and chats: every file's versions ride along. */
+export const projectZip = (slug: string) => projectUrl(slug, '/export?media=all&history=true')
+export function importProject(zip: File) {
+  const form = new FormData()
+  form.append('file', zip)
+  return json<{ slug: string }>('/api/projects/import', { method: 'POST', body: form })
+}
 export const projectVersion = (slug: string) => json<{ version: string }>(projectUrl(slug, '/version'))
 export const projectTree = (slug: string) =>
   json<{ version: string; nodes: ProjectNode[]; missing: { path: string; state: string }[] }>(projectUrl(slug, '/tree'))

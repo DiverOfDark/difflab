@@ -280,17 +280,33 @@ The agent cannot hear: dialogue is checked by transcript, voices by you. It sees
 It writes standing preferences into `NOTES.md` and reads it at the start of each chat; a long chat is summarised,
 so what matters lives in the files.
 
-# Move a project to another machine
-Export a project as a zip and import it elsewhere.
+# Download, upload or move a project
+Download a project as a zip, upload a zip as a new project, back one up or move it to another machine.
+
+In the page:
+1. Open **Projects**. Each card has **download .zip**: the whole folder with every file's versions, without its
+   trash and chats.
+2. **Upload .zip** beside **New project** takes a zip a download made and opens it as a new project under its
+   title's name, numbered when taken.
 
 - `GET /api/projects/<name>/export` streams the folder as a zip: `media=all` (default) everything but its history and
   trash, `media=pictures` without clips and `film/`, `media=none` only the text and the photographs given to it;
   `history=true` carries every file's versions too.
-- `POST /api/projects/import` with the zip as the form's `file` makes a new project under its title's name,
-  numbered when taken. An archive with an absolute path, a `..`, a link, or a folder no project has is refused.
+- `POST /api/projects/import` with the zip as the form's `file` makes the new project. An archive with an absolute
+  path, a `..`, a link, or a folder no project has is refused, as is one over 20,000 entries or 40 GB unpacked.
 - After an import every state is worked out again: what the other machine made stays made where this machine's
   models and settings match, and is stale where they do not. A chained shot re-rendered after an import also
   renders the shot before it, since the latents it continues from do not travel.
+
+# Delete a project
+Remove a project with its files, pictures, clips, film and chats.
+
+In the page:
+1. Open **Projects** and click **delete** on the project's card, then **confirm deletion** within four seconds.
+2. A project with a run queued or running cannot be deleted: cancel its runs first, and stop its agent's reply.
+
+Nothing is kept: download the project first to have it back. `DELETE /api/projects/<name>` with `{"title": ...}`,
+the project's title as written, does the same.
 
 # Check what a clip says
 The speech check: what a clip's transcript says against its scripted lines.

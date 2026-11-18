@@ -10,6 +10,7 @@ import uuid
 import zipfile
 from collections.abc import Iterator
 from pathlib import PurePosixPath
+from typing import BinaryIO
 
 from difflab.project import layout, ledger
 from difflab.project import load as loading
@@ -83,12 +84,12 @@ class _Spool(io.RawIOBase):
         return out
 
 
-def import_zip(data: bytes) -> str:
+def import_zip(data: BinaryIO) -> str:
     """A new project from an archive, under its title's slug, numbered when taken. Refused whole on any bad entry."""
     from difflab.api.projects import slug_for
 
     try:
-        archive = zipfile.ZipFile(io.BytesIO(data))
+        archive = zipfile.ZipFile(data)
     except zipfile.BadZipFile as error:
         raise ValueError(f"not a zip: {error}") from None
     listed = archive.infolist()

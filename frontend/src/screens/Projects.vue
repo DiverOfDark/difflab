@@ -3,13 +3,16 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   createProject,
+  deleteProject,
   draftProject,
+  importProject,
   listProjects,
   makeProject,
   projectFile,
   projectStatus,
   projectTree,
   projectVersion,
+  projectZip,
   runProject,
   uploadToProject,
   type ProjectFile,
@@ -17,6 +20,7 @@ import {
   type ProjectStatus,
   type ProjectSummary,
 } from '../api'
+import DeleteButton from '../components/DeleteButton.vue'
 import AgentPane from '../components/project/AgentPane.vue'
 import FileTree from '../components/project/FileTree.vue'
 import FolderView from '../components/project/FolderView.vue'
@@ -60,6 +64,22 @@ async function make() {
   } catch (failure) {
     problem.value = said(failure)
   }
+}
+
+const importing = ref(false)
+async function upload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const zip = input.files?.[0]
+  input.value = ''
+  if (!zip) return
+  importing.value = true
+  try {
+    const made = await importProject(zip)
+    await router.push(`/projects/${made.slug}/project.md`)
+  } catch (failure) {
+    problem.value = said(failure)
+  }
+  importing.value = false
 }
 
 // --- one project ---------------------------------------------------------------------------------
@@ -240,6 +260,10 @@ watch(live, (now, before) => {
       <form class="new" @submit.prevent="make">
         <input v-model="title" placeholder="a title for a new project" aria-label="title" />
         <button class="primary" :disabled="!title.trim()">New project</button>
+        <label class="button" :class="{ busy: importing }" title="a zip a project's download made, as a new project">
+          {{ importing ? 'uploading…' : 'Upload .zip' }}
+          <input type="file" accept=".zip,application/zip" hidden :disabled="importing" @change="upload" />
+        </label>
       </form>
     </header>
     <p v-if="problem" class="fail">{{ problem }}</p>
@@ -252,6 +276,17 @@ watch(live, (now, before) => {
           <span v-if="p.error" class="fail">{{ p.error }}</span>
           <span v-else class="muted">{{ p.chapters }} chapters · {{ p.shots }} shots · {{ p.members }} members{{ p.live ? ` · ${p.live} running` : '' }}</span>
         </RouterLink>
+        <footer class="foot">
+          <a class="button" :href="projectZip(p.slug)" :download="`${p.slug}.zip`" title="the whole folder as a zip">download .zip</a>
+          <DeleteButton
+            :remove="() => deleteProject(p.slug, p.title)"
+            :what="`${p.title} and everything made in it`"
+            :disabled="!!p.live"
+            why="cancel its runs first"
+            @deleted="loadList"
+            @failed="problem = $event"
+          />
+        </footer>
       </li>
     </ul>
   </main>
@@ -366,6 +401,40 @@ watch(live, (now, before) => {
 .cards a {
   text-decoration: none;
   color: inherit;
+}
+.foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.button {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-btn);
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.new .button {
+  display: inline-flex;
+  align-items: center;
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  padding: 0 15px;
+}
+.button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.button.busy {
+  opacity: 0.6;
+  cursor: progress;
 }
 .fail {
   color: var(--fail);
