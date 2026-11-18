@@ -21,6 +21,7 @@ from difflab.project.lint import Linted
 from difflab.project.load import Loaded
 from difflab.screenplay import assembling, compiler, drawn, looks, planner, words
 from difflab.screenplay import production as productions
+from difflab.screenplay import settings as job_settings
 from difflab.screenplay.rows import member_card
 
 MISSING, GIVEN, STALE, MADE, FLAGGED, APPROVED, FAILED, QUEUED, RUNNING = (
@@ -91,6 +92,10 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
     verdicts = chosen(project, "judge")
     assert isinstance(verdicts, JudgeSettings)
     judging = project.meta.judge
+
+    def editing(given: EditSettings) -> dict[str, Any]:
+        return job_settings.editing(given, lambda tool: chosen(project, tool))
+
     out: dict[str, Target] = {}
 
     def record(path: str) -> dict[str, Any]:
@@ -103,7 +108,7 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
         return [Job("judge", {**common, **inputs}, verdicts.data(), label)] if judging else []
 
     # --- drawn references: a member no picture shows -------------------------------------------
-    sketch = editor.with_(megapixels=drawn.MEGAPIXELS)
+    sketch = editor.drawing().with_(megapixels=drawn.MEGAPIXELS)
     by_slug = {m.slug: m for m in rows.cast}
     for member in project.cast:
         if not member.path or any(not p.drawn for p in member.pictures):
@@ -135,14 +140,15 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
             if picture.drawn:
                 continue
             path = picture.path.rsplit(".", 1)[0] + ".plate.png"
+            alone = words.PLATE_ALONE[picture.role == "face"]
             reference = next(r for r in rows.references if loaded.reference_paths[r.id] == picture.path)
             out[path] = Target(path, "plate", [
                 Job("plate_ref", {**common, "picture": reference.artifact, "noun": row.noun,
                                   "traits": compiler.card_of(row).short(), "kind": row.kind, "seed": editor.seed},
-                    editor.data(), f"plate {member.id} · {picture.role}"),
+                    editing(editor), f"plate {member.id} · {picture.role}"),
                 *judge({"kind": "reference picture", "path": From(path, "frame"),
                         "purpose": f"a reference picture of the {row.noun}, "
-                                   + ("every person and animal gone from it" if place else "alone, whole and sharp")
+                                   + ("every person and animal gone from it" if place else alone)
                                    + ", matching every listed trait",
                         "arrangement": f"{{{member.id}}}, empty of people and animals" if place
                         else f"{{{member.id}}} alone on a plain backdrop",
@@ -174,6 +180,12 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
                 blocked = f"{look.member} has no picture to draw “{look.label}” from: give or draw one"
             else:
                 reads.append(loaded.reference_paths[base.id])
+                # Queued beside its plate a look was drawn from the crop, bystander and room included, and went
+                # stale when the plate passed: 138 s of minimax-h3 drawn twice.
+                plate = reads[0].rsplit(".", 1)[0] + ".plate.png"
+                settled = project.given(plate) or record(plate).get("state") in (APPROVED, FLAGGED)
+                if judging and plate in out and not settled:
+                    blocked = f"it is drawn from {plate}, not judged yet: make that first, or approve it"
         else:
             parent = look_paths.get(look.source, "")
             maker = resolved.looks[look.source].casting
@@ -190,6 +202,9 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
         seed = int(record(path).get("seed") or editor.seed)
         if not size and look.source is not None:
             size = [int(v) for v in record(look_paths.get(look.source, "")).get("size") or []]
+        if not size:  # drawn from a look not made yet, in the same make: the size it will be drawn at
+            origin = looks.base_of(refs)
+            size = list(origin.size) if origin is not None else []
         base_ref = looks.base_of(refs)
         pictured = row.picture(base_ref) if base_ref is not None else None
         bible: dict[str, str] = {row.slug: pictured} if pictured else {}
@@ -213,7 +228,7 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
                               **({"form": form.noun, "was": was} if form is not None and turned else {}),
                               **({"allowed": row.allowed} if row.allowed.strip() and not turned else {}),
                               **({"garment": out_path(garment), "garment_name": garment_name} if garment else {})},
-                editor.with_(seed=seed).data(), f"draw {look.member} · {look.label}"),
+                editing(editor.with_(seed=seed)), f"draw {look.member} · {look.label}"),
             *judge({"kind": "look picture", "path": From(path, "frame"), "purpose": purpose,
                     "arrangement": f"{{{row.slug}}} alone", "cast": [row.slug],
                     **compiler.judged_cast([row], [row.slug], "look picture"), "pictures": shown,
@@ -222,6 +237,14 @@ def plan(loaded: Loaded, linted: Linted, captions: dict[str, Caption]) -> Plan:
                        if form is not None else {})},
                    f"judge {look.member} · {look.label}"),
         ], member=look.member, reads=reads, blocked=blocked)  # fmt: skip
+
+    for _ in out:  # a look drawn from a waiting look waits with it
+        held = [t for t in out.values() if t.kind == "look" and not t.blocked and t.reads and t.reads[0] in out
+                and out[t.reads[0]].kind == "look" and out[t.reads[0]].blocked]  # fmt: skip
+        if not held:
+            break
+        for target in held:
+            target.blocked = f"it is drawn from {target.reads[0]}, which waits"
 
     # --- shots: keyframes and clips --------------------------------------------------------------
     video = chosen(project, "render_chunk")

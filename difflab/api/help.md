@@ -244,6 +244,11 @@ since it was made (a word in a look, a beat, a picture's bytes, a setting), or w
 itself stale, missing or flagged. A chained clip is made from the clip before it, so an edit to one shot makes
 every clip after it stale up to the next cut. Making again reuses whatever did not change.
 
+Plates and looks are drawn by the engine under **Settings** → **Pictures** → **Editing a photo**, or of `settings: {edit_image: {engine: …}}`
+in `project.md`'s Source for one project. With `minimax-h3` each is a 3 s clip that opens on the photo and plays the
+change out, its last frame kept: about 2.5 minutes a picture against half a minute, and `opening_h3: free` hands the
+photo over as a reference instead. References drawn from words and keyframes stay on Qwen-Image 2.1.
+
 Unplaced photos go in `inbox/`; `POST /api/projects/<name>/describe` writes what each shows and who it likely is
 into `inbox/index.md`.
 

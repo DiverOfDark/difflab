@@ -68,7 +68,7 @@ def expand(plan: Plan, paths: list[str], what: str | None) -> list[Target]:
     kinds = {"pictures": PICTURES, "clips": ("clip",), "film": ("clip", "chapter", "film"),
              "final": ("final",)}.get(what or "", ())  # fmt: skip
     for given in paths or [""]:
-        path = given.strip().strip("/")
+        path = "" if given.strip() in (".", "./") else given.strip().strip("/")
         if path in plan.targets:
             out[path] = plan.targets[path]
             continue
@@ -248,6 +248,27 @@ def _order(target: Target) -> tuple[int, str, str]:
     return rank, target.chapter, target.shot or target.path
 
 
+def _ordered(chosen: list[Target]) -> list[Target]:
+    """`_order`, with each target after the chosen ones it reads: a look drawn from another look sorts by its name,
+    and "soaked" before the "yellow" it starts from was refused as not made."""
+    by_path = {t.path: t for t in chosen}
+    out: list[Target] = []
+    placed: set[str] = set()
+
+    def place(target: Target) -> None:
+        if target.path in placed:
+            return
+        placed.add(target.path)
+        for read in target.reads:
+            if read in by_path:
+                place(by_path[read])
+        out.append(target)
+
+    for target in sorted(chosen, key=_order):
+        place(target)
+    return out
+
+
 def _queue(plan: Plan, chosen: list[Target], made: Made, asked_by: str, fresh: bool) -> None:
     project = plan.loaded.project
     slug = project.slug
@@ -269,7 +290,7 @@ def _queue(plan: Plan, chosen: list[Target], made: Made, asked_by: str, fresh: b
         return value
 
     groups: dict[str, list[Target]] = {}
-    for target in sorted(chosen, key=_order):
+    for target in _ordered(chosen):
         group = "pictures" if target.kind in PICTURES else f"chapter:{target.chapter}" if target.chapter else "film"
         groups.setdefault(group, []).append(target)
     with store.connect() as connection, store.transaction(connection):

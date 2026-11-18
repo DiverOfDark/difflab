@@ -79,7 +79,7 @@ def edit(
     passed as they are: the size stays explicit, since diffusers otherwise takes the output geometry
     from the LAST image passed, which for a donor is the wrong picture.
     """
-    settings = settings or EditSettings()
+    settings = (settings or EditSettings()).drawing()
     target = size or megapixel_size(frame.width, frame.height, settings.megapixels)
 
     def produce() -> Frame:

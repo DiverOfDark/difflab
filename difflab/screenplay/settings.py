@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from collections.abc import Callable
 from typing import Any
 
 from difflab import store, tools
 from difflab.core import hub
-from difflab.core.settings import Settings
+from difflab.core.settings import EditSettings, Settings
 
 MACHINE = "machine"
 PRODUCTION = "production"
@@ -42,6 +43,16 @@ def for_job(tool: str, production_id: int | None = None) -> dict[str, Any]:
     if next(t for t in tools.TOOLS if t.name == tool).settings is None:
         return {}
     return effective(tool, production_id)[0].data()
+
+
+def editing(editor: EditSettings, of: Callable[[str], Settings]) -> dict[str, Any]:
+    """What a plate's or a look's job runs with: the editor's, and under minimax-h3 the video and caption settings
+    its clip is rendered and written on, at the clip's own length and canvas so the film's do not move its key."""
+    data = editor.data()
+    if editor.engine == "minimax-h3":
+        video = of("render_chunk").with_(duration=editor.seconds_h3, megapixels=editor.megapixels_h3, seed=editor.seed)
+        data["h3"] = {"video": video.data(), "writer": of("write_video_prompt").data()}
+    return data
 
 
 def describe(production_id: int | None = None) -> list[dict[str, Any]]:

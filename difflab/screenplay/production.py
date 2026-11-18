@@ -754,6 +754,7 @@ def _plates(
         return None
     editor, _ = settings.effective("edit_image", production.id)
     assert isinstance(editor, EditSettings)
+    editing = settings.editing(editor, lambda tool: settings.effective(tool, production.id)[0])
     verdicts, _ = settings.effective("judge", production.id)
     assert isinstance(verdicts, JudgeSettings)
     run_id = store.next_run_id(connection, datetime.now().strftime("%Y-%m-%d-%H%M%S"))
@@ -766,11 +767,12 @@ def _plates(
         place = member.kind == "environment"
         traits = compiler.card_of(member).short()
         for reference in wanting:
+            alone = words.PLATE_ALONE[reference.role == "face"]
             plated = store.add_job(
                 connection, run_id, "plate_ref",
                 {"production": production.id, "picture": reference.artifact, "noun": member.noun, "traits": traits,
                  "kind": member.kind, "seed": editor.seed},
-                label=f"plate {member.slug} · {reference.role}", settings=editor.data(), for_kind="plate",
+                label=f"plate {member.slug} · {reference.role}", settings=editing, for_kind="plate",
                 for_id=reference.id,
             )  # fmt: skip
             store.add_job(
@@ -778,7 +780,7 @@ def _plates(
                 {"production": production.id, "kind": "reference picture",
                  "path": {"from_job": plated.id, "output": "frame"},
                  "purpose": f"a reference picture of the {member.noun}, "
-                            + ("every person and animal gone from it" if place else "alone, whole and sharp")
+                            + ("every person and animal gone from it" if place else alone)
                             + ", matching every listed trait",
                  "arrangement": f"{{{member.slug}}}, empty of people and animals" if place
                  else f"{{{member.slug}}} alone on a plain backdrop",
