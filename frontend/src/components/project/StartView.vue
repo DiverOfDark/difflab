@@ -16,6 +16,7 @@ import {
   uploadToProject,
   type ProjectStart,
 } from '../../api'
+import { aspectsWith } from '../../production'
 
 const props = defineProps<{ slug: string; version: string }>()
 const emit = defineEmits<{ prepared: [] }>()
@@ -131,7 +132,12 @@ const prepare = () =>
             <option value="ltx-2.5">LTX</option>
           </select>
         </label>
-        <label>aspect<input :value="start.format.aspect" @change="format('aspect', ($event.target as HTMLInputElement).value)" /></label>
+        <label
+          >aspect
+          <select :value="start.format.aspect" @change="format('aspect', ($event.target as HTMLSelectElement).value)">
+            <option v-for="a in aspectsWith(start.format.aspect)" :key="a" :value="a">{{ a }}</option>
+          </select>
+        </label>
         <label
           >length (s)<input type="number" min="6" :value="start.format.target_seconds" @change="format('target_seconds', Number(($event.target as HTMLInputElement).value))"
         /></label>

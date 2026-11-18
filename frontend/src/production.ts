@@ -79,6 +79,12 @@ export const ASPECTS: { label: string; value: number | null }[] = [
   { label: '2.39:1', value: 2.39 },
 ]
 
+/** A project says its aspect as text; one typed into project.md that is not a preset stays selectable. */
+export const aspectsWith = (said: string) => {
+  const presets = ASPECTS.flatMap((a) => (a.value === null ? [] : [a.label]))
+  return !said || presets.includes(said) ? presets : [...presets, said]
+}
+
 /** Mirrors `production.FITS`: the first photo cut to the canvas, or kept whole and drawn out to it. */
 export type Fit = 'crop' | 'extend'
 export const FITS: { label: string; value: Fit }[] = [
