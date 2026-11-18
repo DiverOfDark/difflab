@@ -528,7 +528,7 @@ Grade every item and every member 1, 0.5 or 0: 1 when the pictures show it as de
 
 A clip moves: it opens on the pose the shot before ended in, its action carries it across the frames, and the arrangement is its last frame. Judge whether the action happens over the clip and ends as arranged; never fault an early frame for not yet showing the end.
 
-Any person or animal in the frame who is not listed goes in "strangers", and a member wearing a different garment or colour from their reference photo gets "outfit": false. Name each fix so a painter could make it ("remove the monks behind him", "the robe must be the dark green one with black embroidery from his photo")."""
+Any person or animal in the frame who is not listed goes in "strangers", and a member wearing a different garment or colour from their reference photo gets "outfit_changed": true. Name each fix so a painter could make it ("remove the monks behind him", "the robe must be the dark green one with black embroidery from his photo")."""
 
 JUDGE_USER = """\
 {references}This is a {kind}: {count} picture(s), in order.
@@ -540,7 +540,7 @@ Arrangement: {arrangement}
 WHO IS IN IT
 {cast}
 
-Answer JSON, its fields in this order: {{"seen": "what the pictures show, in a few sentences", "cast": [{{"id": "<id>", "seen": "how they appear", "present": true|false, "outfit": true|false, "grade": 0|0.5|1}}, ...], "strangers": ["a few words for each person or animal not listed"], "items": [{{"item": "one thing the shot asks for", "seen": "what the pictures show for it", "grade": 0|0.5|1}}, ...], "fixes": ["..."], "notes": "one sentence"}}. One "cast" entry per listed member; "outfit" is false only when a garment is a different garment or a different colour from the one in their photo (a bright robe with gold medallions for a dark embroidered one) and WHO IS IN IT does not say it has changed; a missing accessory, a detail of embroidery or the way the hair is worn is a 0.5, not a changed outfit. {fixes}"""
+Answer JSON, its fields in this order: {{"seen": "what the pictures show, in a few sentences", "cast": [{{"id": "<id>", "seen": "how they appear", "present": true|false, "outfit_changed": true|false, "grade": 0|0.5|1}}, ...], "strangers": ["a few words for each person or animal not listed"], "items": [{{"item": "one thing the shot asks for", "seen": "what the pictures show for it", "grade": 0|0.5|1}}, ...], "fixes": ["..."], "notes": "one sentence"}}. One "cast" entry per listed member; "outfit_changed" is true only when a garment is a different garment or a different colour from the one in their photo (a bright robe with gold medallions for a dark embroidered one) and WHO IS IN IT does not say it has changed, and false when they wear what their photo shows or what WHO IS IN IT says changed; a missing accessory, a detail of embroidery or the way the hair is worn is a 0.5, not a changed outfit. {fixes}"""
 JUDGE_FORM = (
     "; it is the {was} of its reference photo turned into this, so only what these words name comes from that photo,"
     " and no {was} is left anywhere: a {was} still shown beside, behind or under it fails the picture"
@@ -756,6 +756,8 @@ COMPOSE_LOOK_ALLOWED = "These may differ as the change needs: {allowed}."
 # runs at cfg 1 and drops the negative prompt.
 COMPOSE_PLATE = """\
 Replace everything behind the {noun} with a flat, even mid-grey studio backdrop, and remove every other person and animal. Keep the {noun} exactly as it is: {traits}, the same pose, framing and light. Keep it an unretouched real photograph with natural skin texture and visible pores."""
+# Asked "whole" of a face crop, the judge graded its plate 0.5 for showing no jeans or boots (2026-11-18).
+PLATE_ALONE = {False: "alone, whole and sharp", True: "alone, the face and shoulders of its crop, sharp"}
 # A place's photo with its people taken out, so a reference of the place hands over no one.
 COMPOSE_EMPTY_PLACE = """Remove every person and animal from this photograph of the {noun}, and fill where each one was with what lies behind them, continuing the walls, floor, furniture, light and shadows. Keep everything else exactly as it is: {traits}, the same framing, perspective and light. One unretouched real photograph, empty of people and animals."""
 # The opening photo whole, fitted into the canvas over a blurred stretch of itself (`cut_crops.padded`).

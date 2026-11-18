@@ -13,6 +13,8 @@ What makes a good reference, and how to get one.
   `plate: true` in the location's file to have its picture emptied of people.
 - A garment: a picture of the garment alone on a plain backdrop in `<member>/wardrobe/<name>.png`, named by a look's
   `garment`.
+- Plates and looks are drawn by `settings.edit_image.engine` in `project.md`. `minimax-h3` plays each change out as a
+  3 s clip from the photo and keeps the last frame: about 2.5 minutes a picture, and the pose may settle differently.
 - `make_picture` takes `photos` as references; describe what to draw in plain words in `idea`. A picture put at a
   made thing's name is given: used as it is and never remade until deleted.
 - Big pictures are handed over resized: a face at most 512×640, a body, view or object about 0.3 MP, a place about

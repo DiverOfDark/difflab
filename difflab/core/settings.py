@@ -250,7 +250,8 @@ class EditSettings(Settings):
         "qwen-image-edit",
         "engine",
         "qwen-image-2.1 is experimental: its own model, text encoder and LoRAs below; the AIO model is unused. "
-        "minimax-h3 renders the edit as a clip on the video settings and keeps its last frame",
+        "minimax-h3 renders an edit, a plate or a look as a clip on the video settings and keeps its last frame; "
+        "a picture drawn from words alone is Qwen-Image 2.1's then",
     )
     # Qwen's 8-step Turbo as Comfy-Org repacked it. The base model is
     # "diffusion_models/qwen_image_2.1_int8_convrot.safetensors" in the same repo, with `turbo` off.
@@ -333,6 +334,10 @@ class EditSettings(Settings):
     def loras_21(self) -> list[tuple[str, float]]:
         return lora_stack(self.loras)
 
+    def drawing(self) -> Self:
+        """The settings a picture with no photo to play out from is drawn on: H3 has none to open on or refer to."""
+        return self.with_(engine="qwen-image-2.1") if self.engine == "minimax-h3" else self
+
     def key_part(self) -> dict[str, Any]:
         # The AIO engine keys as it did before the 2.1 fields existed, so nothing it drew is drawn again.
         part = super().key_part()
@@ -340,6 +345,8 @@ class EditSettings(Settings):
                 "seconds_h3", "opening_h3", "megapixels_h3")  # fmt: skip
         if self.engine == "qwen-image-edit":
             return {name: value for name, value in part.items() if name not in mine}
+        if self.engine == "minimax-h3":
+            return {name: part[name] for name in ("engine", "seed", "seconds_h3", "opening_h3", "megapixels_h3")}
         part.pop("checkpoint")
         part.pop("seconds_h3")
         part.pop("opening_h3")

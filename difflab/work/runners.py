@@ -54,6 +54,7 @@ from difflab.tools import (
     cut_crops,
     direct,
     draw_reference,
+    edit_h3,
     edit_image,
     enlarge_pixels,
     grade,
@@ -593,7 +594,7 @@ def run_compose_keyframe(inputs: dict[str, Any], settings: dict[str, Any]) -> di
         with store.connect() as connection:
             cards = {m.slug: compiler.card_of(m) for m in store.members_of(connection, int(inputs["production"]))}
     cards |= {slug: compiler.formed(cards[slug], form) for slug, form in _forms(inputs).items() if slug in cards}
-    chosen = EditSettings(**settings).with_(seed=int(inputs["seed"]))
+    chosen = EditSettings(**settings).drawing().with_(seed=int(inputs["seed"]))
     size = (int(inputs["size"][0]), int(inputs["size"][1])) if inputs.get("size") else None
     keep = str(inputs["keep"]) if inputs.get("keep") else None
     base = _frame(inputs["base"])
@@ -634,7 +635,7 @@ def run_compose_keyframe(inputs: dict[str, Any], settings: dict[str, Any]) -> di
 
 def run_draw_look(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     """A look: its source picture changed by the amendment alone, a person's base face handed over beside it."""
-    chosen = EditSettings(**settings).with_(seed=int(inputs["seed"]))
+    chosen, h3 = _editor(settings, int(inputs["seed"]))
     source = _frame(inputs["source"])
     face = _frame(inputs["face"]) if inputs.get("face") else None
     size = (int(inputs["size"][0]), int(inputs["size"][1]))
@@ -659,7 +660,7 @@ def run_draw_look(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str,
     made = key(
         "draw_look", 1, source=source.pixels, amend=amend, said=said, settings=chosen, size=list(size),
         face=face.pixels if face is not None else None,
-        **({"garment": garment.pixels} if garment is not None else {}),
+        **({"garment": garment.pixels} if garment is not None else {}), **_h3_key(h3),
     )  # fmt: skip
     target = cache.path(made, ".png")
     outputs = {"frame": store.relative(target), "key": str(made), "size": list(size)}
@@ -669,7 +670,10 @@ def run_draw_look(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str,
     width, height = megapixel_size(*size, chosen.megapixels)
     work = (max(16, width // 16 * 16), max(16, height // 16 * 16))  # the editor floors its output to /16
     donors = [p for p in (face, garment) if p is not None]
-    edited = edit_image.edit(source, said, chosen, size=work, donors=donors)
+    if h3 is not None:
+        edited = edit_h3.edit(source, said, chosen, *h3, donors=donors)
+    else:
+        edited = edit_image.edit(source, said, chosen, size=work, donors=donors)
     edited.resized(*size).pil().save(target)
     record.artifact_made(target, store.IMAGE, chosen.seed, key=str(made))
     return outputs
@@ -677,26 +681,52 @@ def run_draw_look(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str,
 
 def run_plate_ref(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     """A member's reference photo with everything behind it replaced by a flat grey backdrop; a place's, emptied."""
-    chosen = EditSettings(**settings).with_(seed=int(inputs["seed"]))
+    chosen, h3 = _editor(settings, int(inputs["seed"]))
+    if inputs.get("kind") == "environment":
+        # Measured 2026-11-18 on a boathouse with two people at its doors, 3 s at 0.98 MP: pinned, they were still
+        # walking out on the last frame; free, the place came back empty with every plank and tool where it was.
+        chosen = chosen.with_(opening_h3="free")
     picture = _frame(inputs["picture"])
     said = (words.COMPOSE_EMPTY_PLACE if inputs.get("kind") == "environment" else words.COMPOSE_PLATE).format(
         noun=inputs["noun"], traits=inputs["traits"]
     )
-    made = key("plate_ref", 1, picture=picture.pixels, said=said, settings=chosen)
+    made = key("plate_ref", 1, picture=picture.pixels, said=said, settings=chosen, **_h3_key(h3))
     target = cache.path(made, ".png")
     outputs = {"frame": store.relative(target), "key": str(made)}
     if target.is_file():
         ui.note(f"already plated as {made}")
         return Skipped(outputs)
-    edit_image.plate(picture, said, chosen).pil().save(target)
+    if h3 is not None:
+        plated = edit_h3.edit(picture, said, chosen, *h3, size=(picture.width, picture.height))
+    else:
+        plated = edit_image.plate(picture, said, chosen)
+    plated.pil().save(target)
     record.artifact_made(target, store.IMAGE, chosen.seed, key=str(made))
     return outputs
+
+
+def _editor(
+    settings: dict[str, Any], seed: int
+) -> tuple[EditSettings, tuple[VideoSettings, VideoPromptSettings] | None]:
+    """A job's editor, and under minimax-h3 the video and caption settings `screenplay.settings.editing` gave it."""
+    chosen = EditSettings(**{name: value for name, value in settings.items() if name != "h3"}).with_(seed=seed)
+    if chosen.engine != "minimax-h3":
+        return chosen, None
+    if "h3" not in settings:
+        raise ValueError("a minimax-h3 plate or look needs its job queued with the video settings")
+    video = VideoSettings(**settings["h3"]["video"])
+    video = video.with_(duration=chosen.seconds_h3, megapixels=chosen.megapixels_h3, seed=chosen.seed)
+    return chosen, (video, VideoPromptSettings(**settings["h3"]["writer"]))
+
+
+def _h3_key(h3: tuple[VideoSettings, VideoPromptSettings] | None) -> dict[str, Any]:
+    return {"video": h3[0], "writer": h3[1]} if h3 is not None else {}
 
 
 def run_extend_opening(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     if not inputs.get("extend"):
         return Skipped({"opening": str(inputs["opening"])})
-    chosen = EditSettings(**settings)
+    chosen = EditSettings(**settings).drawing()
     padded = _frame(inputs["opening"])
     sides = "left and right" if float(inputs["cut"][0]) < 0 else "top and bottom"
     said = words.COMPOSE_EXTEND_OPENING.format(sides=sides)
@@ -714,7 +744,7 @@ def run_extend_opening(inputs: dict[str, Any], settings: dict[str, Any]) -> dict
 
 def run_extend_photo(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     """A quick job's photo at `aspect`, drawn out as a production's opening is; close to it, cropped instead."""
-    chosen = EditSettings(**settings)
+    chosen = EditSettings(**settings).drawing()
     photo = _frame(inputs["photo"])
     ratio = _ratio(inputs["aspect"])
     if not cut_crops.extends(photo, ratio):
@@ -746,7 +776,7 @@ def run_draw_reference(inputs: dict[str, Any], settings: dict[str, Any]) -> dict
     if member is None:
         raise LookupError(f"member {inputs['member']} was deleted before it was drawn")
     member = _place_from_story(member, forced=bool(inputs.get("describe")))
-    chosen = EditSettings(**settings).with_(seed=int(inputs["seed"]))
+    chosen = EditSettings(**settings).drawing().with_(seed=int(inputs["seed"]))
     size = [int(v) for v in inputs["size"]]
     # Keyed without the judge's fixes, so a reference redrawn from them stays current: the picture under
     # this seed is the fixed one, and asking for the seed again finds it.
@@ -764,7 +794,7 @@ def run_draw_reference(inputs: dict[str, Any], settings: dict[str, Any]) -> dict
 
 def _draw_card(card: dict[str, Any], inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     """A member drawn from the card its job carries; the key is the one its member's row would have."""
-    chosen = EditSettings(**settings).with_(seed=int(inputs["seed"]))
+    chosen = EditSettings(**settings).drawing().with_(seed=int(inputs["seed"]))
     size = [int(v) for v in inputs["size"]]
     made = drawn.wanted_card(card, chosen, size)
     target = cache.path(made, ".png")

@@ -290,7 +290,9 @@ def draw(production_id: int, casting_ids: list[int], asked_by: str = "person") -
                  **({"form": form.noun, "was": was} if form is not None and turned else {}),
                  **({"allowed": member.allowed} if member.allowed.strip() and not turned else {}),
                  **({"garment": worn["path"], "garment_name": worn["name"]} if worn else {})},
-                label=f"draw {member.slug} · {look.label}", settings=editor.data(), for_kind="casting",
+                label=f"draw {member.slug} · {look.label}",
+                settings=settings.editing(editor, lambda tool: settings.effective(tool, production_id)[0]),
+                for_kind="casting",
                 for_id=casting_id,
             )  # fmt: skip
             jobs[casting_id] = (job.id, list(size))

@@ -68,9 +68,13 @@ def judge(
         grades = {slug: _grade(m) if m.get("present", True) else 0.0 for slug, m in members.items()}
         items = data.get("items", [])
         strangers = [f"not in the shot: {s}" for s in map(str, data.get("strangers", [])) if s.strip()]
+        # Asked as "outfit": true|false the VLM answered false for the photo's own clothes: from 2026-10-26
+        # 79 of 83 judged pictures with a reference photo, none passed, a plate graded 1 and "matches the reference
+        # photo perfectly" among them. Named for the fault, as "strangers" is: two plates and two said looks
+        # passed, and a raincoat planted on a plate was caught.
         restyle = [
             slug for slug, m in members.items()
-            if m.get("outfit") is False and slug in given and slug not in (turned or {})
+            if m.get("outfit_changed") is True and slug in given and slug not in (turned or {})
         ]  # fmt: skip
         score = min([_grade(i) for i in items] + [grades.get(m, 0.0) for m in expected], default=1.0)
         # Held in code as well as asked: the model rounds its own rule. Not on a clip, whose every retake
