@@ -7,10 +7,13 @@ import shutil
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
+from difflab import store
 from difflab.project import build, bundle, files, formats, layout, load, status, views
 from difflab.project import draft as drafting
+from difflab.store import chats
 
 router = APIRouter(prefix="/api/projects")
 
@@ -62,7 +65,7 @@ async def import_project(request: Request) -> dict[str, Any]:
     if item is None or isinstance(item, str):
         raise HTTPException(400, "a zip, as the form's `file`")
     try:
-        return {"slug": bundle.import_zip(await item.read())}
+        return {"slug": await run_in_threadpool(bundle.import_zip, item.file)}
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
 
@@ -85,10 +88,24 @@ def create(body: dict[str, Any]) -> dict[str, Any]:
 
 @router.delete("/{slug}")
 def remove(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Refused while a run or a reply of the project is live. Its chats go with it: the next project of the name
+    would open on them."""
     _guarded(slug)
-    project = load.read(slug)
-    if str(body.get("title") or "") != (project.meta.title or slug):
+    try:
+        title = load.read(slug).meta.title or slug
+    except (LookupError, OSError, ValueError):
+        title = slug
+    if str(body.get("title") or "") != title:
         raise HTTPException(400, "type the project's title to delete it")
+    live = len(drafting.live(slug))
+    if live:
+        raise HTTPException(409, f"{live} of its runs {'is' if live == 1 else 'are'} queued or running: cancel first")
+    with store.connect() as connection, store.transaction(connection):
+        mine = chats.chats(connection, slug)
+        if any(m.state in chats.PENDING for one in mine for m in chats.messages(connection, one.id)):
+            raise HTTPException(409, "its agent is still writing a reply: stop it first")
+        for one in mine:
+            chats.delete_chat(connection, one.id)
     shutil.rmtree(layout.root(slug))
     return {"deleted": slug}
 
