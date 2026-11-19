@@ -220,6 +220,8 @@ def run_render_shot(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[st
     # A shot opened from its references alone has no first frame: the canvas comes from the production's,
     # and there is no picture to hold its colour to.
     opening = _frame(inputs["opening"]) if inputs.get("opening") else None
+    if opening is not None and inputs.get("canvas"):
+        opening = _on_canvas(opening, inputs["canvas"], video)
     shape = opening if opening is not None else _canvas(inputs.get("canvas"))
     closing = _frame(inputs["closing"]) if inputs.get("closing") else None
     tail = handoff.load_tail(_path(inputs["tail"])) if inputs.get("tail") else None
@@ -411,6 +413,17 @@ def _canvas(size: Any) -> Frame:
     if not size:
         raise ValueError("a shot opened from its references alone needs the production's canvas: plan it first")
     return Frame.from_pil(Image.new("RGB", (int(size[0]), int(size[1]))), origin="canvas")
+
+
+def _on_canvas(opening: Frame, size: Any, video: VideoSettings) -> Frame:
+    """Cover-cropped as `condition_last` crops the frame a shot ends on, and only when it plans another
+    latent grid: a 1888x1056 keyframe in a 1280x736 film planned 46x82 against the 46x80 carried into it.
+    One that already plans the film's grid is left alone, so its chunk key does not move."""
+    canvas = _canvas(size)
+    own, film = render_chunk.plan(opening, video), render_chunk.plan(canvas, video)
+    if (own.latent_height, own.latent_width) == (film.latent_height, film.latent_width):
+        return opening
+    return opening.crop_to_aspect(canvas.width / canvas.height)
 
 
 def _excerpt(source: Any, opening: Frame, video: VideoSettings) -> tuple[list[Clip], float]:

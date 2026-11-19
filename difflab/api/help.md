@@ -227,6 +227,7 @@ shot's `010.keyframe.png` and `010.clip.mp4` beside `010.shot.md`, a chapter's v
 missing, queued, running, made (not judged yet), flagged (below the judge's gate after its retries), approved (by
 the judge or a person), stale (something it is made from changed), failed, or given (a file put there by hand, used
 as it is and never remade). The tree's three dots on a shot are its keyframe, prompt and clip.
+A keyframe of another shape than the film's canvas has its sides or its top and bottom cropped away when the shot renders.
 
 In the page:
 1. Open a member's folder, a plot, a chapter's `shots/` folder or `project.md` → **Make pictures**: the drawn
