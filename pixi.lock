@@ -222,7 +222,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/wheel-0.48.0-pyhd8ed1ab_0.conda
       - pypi: git+https://github.com/Comfy-Org/comfy-kitchen?tag=v0.2.37#be003b7c23c5b01328657955b8bc5d3f073d868e
       - pypi: git+https://github.com/huggingface/diffusers?rev=8b3c707ebd3ec4881f4190cf42931da07eaf3b65#8b3c707ebd3ec4881f4190cf42931da07eaf3b65
-      - pypi: git+https://github.com/turboderp-org/exllamav3?tag=v1.5.3#d3739fd393337b1ff4d6c2a342b12f0c87a9592f
+      - pypi: git+https://github.com/turboderp-org/exllamav3?tag=v1.6.7#8c593e4e5c88da76a4aaf8f1b1838bb7c1fce4e0
       - pypi: https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/04/6f/4c992cd7841ba589fefb14ddc9aff2f6db7f2a615d4074f9ad04115b5ce0/ast_serialize-0.11.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/0b/a7/71ac2cff56fec219ed242bb11b8efb69fcc4bec75db06fb7bfe35de520e6/certifi-2026.7.22-py3-none-any.whl
@@ -521,7 +521,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/wheel-0.48.0-pyhd8ed1ab_0.conda
       - pypi: git+https://github.com/Comfy-Org/comfy-kitchen?tag=v0.2.37#be003b7c23c5b01328657955b8bc5d3f073d868e
       - pypi: git+https://github.com/huggingface/diffusers?rev=8b3c707ebd3ec4881f4190cf42931da07eaf3b65#8b3c707ebd3ec4881f4190cf42931da07eaf3b65
-      - pypi: git+https://github.com/turboderp-org/exllamav3?tag=v1.5.3#d3739fd393337b1ff4d6c2a342b12f0c87a9592f
+      - pypi: git+https://github.com/turboderp-org/exllamav3?tag=v1.6.7#8c593e4e5c88da76a4aaf8f1b1838bb7c1fce4e0
       - pypi: https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0b/a7/71ac2cff56fec219ed242bb11b8efb69fcc4bec75db06fb7bfe35de520e6/certifi-2026.7.22-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/12/b8/4bd346e22b28902df4d651910f5242c28d84e4a5c2435ca5c3f797ed7e2e/anyio-4.15.1-py3-none-any.whl
@@ -3888,9 +3888,9 @@ packages:
   - torch>=2.6 ; extra == 'dev'
   - accelerate>=0.31.0 ; extra == 'dev'
   requires_python: '>=3.10.0'
-- pypi: git+https://github.com/turboderp-org/exllamav3?tag=v1.5.3#d3739fd393337b1ff4d6c2a342b12f0c87a9592f
+- pypi: git+https://github.com/turboderp-org/exllamav3?tag=v1.6.7#8c593e4e5c88da76a4aaf8f1b1838bb7c1fce4e0
   name: exllamav3
-  version: 1.5.3
+  version: 1.6.7
   requires_dist:
   - torch>=2.6.0
   - tokenizers>=0.21.1
