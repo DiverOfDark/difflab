@@ -259,7 +259,7 @@ def _file_roles() -> list[str]:
         for f in (dataclasses.fields(tool.settings) if tool.settings is not None else ())
         if f.metadata.get("role") and not f.metadata.get("multiple")
     }
-    return sorted(roles - {"vlm"})
+    return sorted(roles - {"vlm", "speech"})  # whole repos: their defaults name no file
 
 
 def _is_lora(header: hub.Header) -> bool:
