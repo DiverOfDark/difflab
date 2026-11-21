@@ -3,7 +3,7 @@
  *  card, so it waits behind others; the page polls while anything is in flight. */
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   chatAgain,
@@ -31,6 +31,7 @@ import {
 } from '../api'
 import RunProgress from '../components/RunProgress.vue'
 import { state } from '../store'
+import { endOf, kept, reread } from '../thread'
 
 const POLL_MS = 300
 const LIST_MS = 5000
@@ -46,7 +47,7 @@ const props = defineProps<{ id?: number }>()
 const router = useRouter()
 
 const list = ref<ChatSummary[]>([])
-const chat = ref<Chat | null>(null)
+const chat = shallowRef<Chat | null>(null)
 const text = ref('')
 const attached = ref<Asset[]>([])
 const uploading = ref(0)
@@ -92,12 +93,15 @@ async function loadList() {
   list.value = await listChats().catch(() => list.value)
 }
 
-function show(found: Chat) {
-  const near = !thread.value || thread.value.scrollHeight - thread.value.scrollTop - thread.value.clientHeight < 120
+const end = endOf(thread)
+
+function show(read: Chat) {
+  const found = kept(chat.value, read)
+  if (found.id !== chat.value?.id) end.follow()
   const grew = (found.messages.length !== chat.value?.messages.length || found.messages.at(-1)?.text !== chat.value?.messages.at(-1)?.text || found.queued.length !== chat.value?.queued.length)
   const added = found.id !== chat.value?.id || found.messages.length !== chat.value?.messages.length
   chat.value = found
-  if (near && grew) nextTick(() => thread.value?.scrollTo({ top: thread.value.scrollHeight }))
+  if (grew) nextTick(end.toEnd)
   clearTimeout(timer)
   // A reply reads as done a moment before its queued messages are said, so the page keeps asking while any wait.
   if (pending.value) timer = setTimeout(poll, POLL_MS)
@@ -108,15 +112,34 @@ function show(found: Chat) {
 async function poll() {
   if (!chat.value) return
   const id = chat.value.id
-  const found = await readChat(id).catch(() => null)
+  const found = await reread(chat.value).catch(() => null)
   if (found && chat.value?.id === id) show(found)
   else if (chat.value?.id === id) timer = setTimeout(poll, POLL_MS * 3)
 }
 
+const shownOf = new WeakMap<ChatMessage, string[]>()
 function shown(message: ChatMessage): string[] {
   if (message.role !== 'assistant') return message.media
-  const named = [...message.text.matchAll(NAMED)].map((found) => found[1])
-  return [...new Set([...message.media, ...named])]
+  let found = shownOf.get(message)
+  if (!found) {
+    found = [...new Set([...message.media, ...[...message.text.matchAll(NAMED)].map((named) => named[1])])]
+    shownOf.set(message, found)
+  }
+  return found
+}
+
+/** What a message is drawn from besides itself: `v-memo` skips the ones where none of it moved. */
+function drawnFrom(message: ChatMessage): unknown[] {
+  const open = message.state === 'queued' || message.state === 'writing'
+  return [
+    message,
+    message.id <= (chat.value?.summary_through ?? 0),
+    message.id === summarisedUpTo.value && chat.value?.summary,
+    copied.value === message.id,
+    message === last.value,
+    message.state === 'asking' ? busy.value : (message.role === 'user' || message === last.value) && (busy.value || pending.value),
+    open && `${state.gpu?.run} ${state.gpu?.state} ${state.gpu?.title}`,
+  ]
 }
 
 /** Every picture in the chat in order, so the viewer steps through them all. */
@@ -265,8 +288,8 @@ async function send() {
   if (found) {
     text.value = ''
     attached.value = []
+    end.follow()
     show(found)
-    nextTick(() => thread.value?.scrollTo({ top: thread.value.scrollHeight }))
   }
 }
 
@@ -469,13 +492,13 @@ function waiting(message: ChatMessage): string {
         </details>
       </header>
 
-      <div ref="thread" class="thread">
+      <div ref="thread" class="thread" @scroll.passive="end.scrolled" @load.capture="end.toEnd" @loadedmetadata.capture="end.toEnd">
         <p v-if="!chat.messages.length" class="muted empty">
           Ask anything, or ask for a picture or a clip: the model makes them itself, finds references on the web, and works on a
           production you name. Attach pictures or videos with the clip, by pasting, or by dropping them here —
           a video is shown to the model as a frame a second.
         </p>
-        <template v-for="message in chat.messages" :key="message.id">
+        <div v-for="message in chat.messages" :key="message.id" v-memo="drawnFrom(message)" class="turn">
         <article class="message" :class="[message.role, { summarised: message.id <= chat.summary_through }]">
           <div v-if="message.role === 'tool'" class="call mono">
             <span class="tool">{{ message.calls[0]?.name }}</span>
@@ -493,8 +516,8 @@ function waiting(message: ChatMessage): string {
           <div v-if="shown(message).length" class="media">
             <template v-for="path in shown(message)" :key="path">
               <video v-if="VIDEO.test(path)" :src="fileUrl(path)" controls preload="metadata" />
-              <audio v-else-if="SOUND.test(path)" :src="fileUrl(path)" controls />
-              <img v-else :src="thumbUrl(path)" :alt="nameOf(path)" loading="lazy" @click="view(path)" />
+              <audio v-else-if="SOUND.test(path)" :src="fileUrl(path)" controls preload="none" />
+              <img v-else :src="thumbUrl(path)" :alt="nameOf(path)" loading="lazy" decoding="async" @click="view(path)" />
             </template>
           </div>
           <details v-if="message.thinking" class="thinking" :open="message.state === 'writing' && !message.text">
@@ -521,7 +544,7 @@ function waiting(message: ChatMessage): string {
           <summary class="label">the model has a summary of the messages above · {{ words(chat.summary) }} words</summary>
           <div class="words muted">{{ chat.summary }}</div>
         </details>
-        </template>
+        </div>
         <article v-for="queued in chat.queued" :key="`q${queued.id}`" class="message user queued">
           <div v-if="queued.media.length" class="media">
             <template v-for="path in queued.media" :key="path">
@@ -844,7 +867,17 @@ function waiting(message: ChatMessage): string {
   margin: var(--space-3);
 }
 
+.turn {
+  display: contents;
+}
+
 .message {
+  /* Off screen a message is not laid out or painted: with 258 of them a keystroke cost 32 ms without this and
+     12 ms with, at a quarter of a desktop's speed. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+  /* A skipped message has no content to hold its height, and the column shrank it to nothing. */
+  flex-shrink: 0;
   max-width: min(860px, 85%);
   display: flex;
   flex-direction: column;
@@ -1110,7 +1143,7 @@ function waiting(message: ChatMessage): string {
 
 .message:hover .actions,
 .message.queued .actions,
-.message:last-child .actions {
+.turn:last-child > .message .actions {
   opacity: 1;
 }
 

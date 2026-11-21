@@ -849,8 +849,8 @@ def chat_undo_reply(chat_id: int, message_id: int) -> dict[str, Any]:
 
 
 @app.get("/api/chats/{chat_id}")
-def read_chat(chat_id: int) -> dict[str, Any]:
-    found = chats.one(chat_id)
+def read_chat(chat_id: int, after: int = 0) -> dict[str, Any]:
+    found = chats.one(chat_id, after)
     if found is None:
         raise HTTPException(404, "no such chat")
     return found

@@ -49,7 +49,8 @@ def undo_reply(chat_id: int, message_id: int) -> dict[str, Any]:
     return {**_found(chat_id), "restored": restored}
 
 
-def one(chat_id: int) -> dict[str, Any] | None:
+def one(chat_id: int, after: int = 0) -> dict[str, Any] | None:
+    """With `after`, only the messages from that id on, and `before` counts the ones left out."""
     with store.connect() as connection:
         found = chats.chat(connection, chat_id)
         if found is None:
@@ -79,7 +80,8 @@ def one(chat_id: int) -> dict[str, Any] | None:
             "compacts_at": config.CHAT_COMPACT_TOKENS,
         },
         "default_system": prompts.CHAT_SYSTEM_PROMPT,
-        "messages": [message.data() for message in said],
+        "messages": [message.data() for message in said if message.id >= after],
+        "before": sum(message.id < after for message in said),
         "queued": [waiting.data() for waiting in queued],
         "project": found.project,
         "steps": _steps(found),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   chatAllow,
@@ -14,6 +14,7 @@ import {
   readChat,
   sayInChat,
   startProjectChat,
+  thumbUrl,
   upload,
   type Asset,
   type Chat,
@@ -21,6 +22,7 @@ import {
   type ChatSummary,
 } from '../../api'
 import { diff, type DiffLine } from '../../diff'
+import { endOf, kept, reread } from '../../thread'
 
 const props = defineProps<{ slug: string; open: string; selection: () => string }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -29,7 +31,7 @@ const router = useRouter()
 const POLL_MS = 400
 const CONTEXT_END = '\n\n---\n\n'
 const chats = ref<ChatSummary[]>([])
-const chat = ref<Chat | null>(null)
+const chat = shallowRef<Chat | null>(null)
 const text = ref('')
 const attached = ref<Asset[]>([])
 const failure = ref('')
@@ -37,6 +39,7 @@ const busy = ref(false)
 const thread = ref<HTMLElement | null>(null)
 const diffs = ref<Record<string, DiffLine[] | string>>({})
 let timer: ReturnType<typeof setTimeout> | undefined
+const end = endOf(thread)
 
 const pending = computed(() => chat.value?.messages.some((m) => ['queued', 'writing'].includes(m.state)) ?? false)
 const rendered = (s: string) => DOMPurify.sanitize(marked.parse(s, { async: false, gfm: true, breaks: true }))
@@ -68,11 +71,12 @@ async function choose(id: number) {
 }
 
 let changedSeen = ''
-function show(found: Chat) {
-  const near = !thread.value || thread.value.scrollHeight - thread.value.scrollTop - thread.value.clientHeight < 120
+function show(read: Chat) {
+  const found = kept(chat.value, read)
+  if (found.id !== chat.value?.id) end.follow()
   const grew = found.messages.length !== chat.value?.messages.length || found.messages.at(-1)?.text !== chat.value?.messages.at(-1)?.text
   chat.value = found
-  if (near && grew) void nextTick(() => thread.value?.scrollTo({ top: thread.value.scrollHeight }))
+  if (grew) void nextTick(end.toEnd)
   const stamp = JSON.stringify(found.steps)
   if (stamp !== changedSeen) {
     changedSeen = stamp
@@ -85,7 +89,7 @@ function show(found: Chat) {
 async function poll() {
   if (!chat.value) return
   const id = chat.value.id
-  const found = await readChat(id).catch(() => null)
+  const found = await reread(chat.value).catch(() => null)
   if (found && chat.value?.id === id) show(found)
   else timer = setTimeout(poll, POLL_MS * 3)
 }
@@ -109,6 +113,7 @@ async function send() {
     const found = await sayInChat(id, words, attached.value.map((a) => a.path), pending.value, props.open, props.selection())
     text.value = ''
     attached.value = []
+    end.follow()
     show(found)
   })
 }
@@ -179,6 +184,12 @@ const argsOf = (m: ChatMessage) => {
 }
 const mediaUrl = (path: string) => (path.startsWith('/') ? `/uploads/${path.split('/').pop()}` : outputUrl(path))
 const isVideo = (path: string) => /\.(mp4|mov|webm)$/i.test(path)
+
+/** What a message is drawn from besides itself: `v-memo` skips the ones where none of it moved. */
+function drawnFrom(m: ChatMessage): unknown[] {
+  const step = chat.value?.steps[String(m.id)]
+  return [m, diffs.value[String(m.id)], step?.step, step?.files.length, (!!step || m.state === 'asking') && busy.value]
+}
 const openPath = (path: string) => router.push(`/projects/${props.slug}/${path}`)
 </script>
 
@@ -191,16 +202,16 @@ const openPath = (path: string) => router.push(`/projects/${props.slug}/${path}`
       </select>
       <button class="quiet" :disabled="busy" @click="fresh">New chat</button>
     </header>
-    <div ref="thread" class="thread">
+    <div ref="thread" class="thread" @scroll.passive="end.scrolled" @load.capture="end.toEnd" @loadedmetadata.capture="end.toEnd">
       <p v-if="!chat?.messages.length" class="muted">
         The project's agent drafts, edits, makes and checks through the files. Ask it to prepare the film, or point at
         what is off.
       </p>
-      <template v-for="m in chat?.messages ?? []" :key="m.id">
+      <div v-for="m in chat?.messages ?? []" :key="m.id" v-memo="drawnFrom(m)" class="turn">
         <div v-if="m.role === 'user'" class="user">
           <div class="said">{{ said(m) }}</div>
           <div v-if="context(m)" class="context mono">{{ context(m).split('\n')[0] }}</div>
-          <div v-if="m.media.length" class="media"><img v-for="p in m.media" :key="p" :src="mediaUrl(p)" alt="" /></div>
+          <div v-if="m.media.length" class="media"><img v-for="p in m.media" :key="p" :src="thumbUrl(p)" alt="" loading="lazy" decoding="async" /></div>
         </div>
         <div v-else-if="m.role === 'assistant'" class="assistant">
           <details v-if="m.thinking" class="thought"><summary class="muted">thought</summary><pre>{{ m.thinking }}</pre></details>
@@ -239,12 +250,12 @@ const openPath = (path: string) => router.push(`/projects/${props.slug}/${path}`
           <span v-if="m.state === 'failed'" class="fail">{{ m.error }}</span>
           <div v-if="m.media.length" class="media">
             <template v-for="p in m.media" :key="p">
-              <video v-if="isVideo(p)" :src="mediaUrl(p)" controls />
-              <img v-else :src="mediaUrl(p)" alt="" />
+              <video v-if="isVideo(p)" :src="mediaUrl(p)" controls preload="metadata" />
+              <img v-else :src="thumbUrl(p)" alt="" loading="lazy" decoding="async" />
             </template>
           </div>
         </div>
-      </template>
+      </div>
     </div>
     <p v-if="failure" class="fail pad">{{ failure }}</p>
     <footer class="composer">
@@ -291,6 +302,15 @@ const openPath = (path: string) => router.push(`/projects/${props.slug}/${path}`
   flex-direction: column;
   gap: var(--space-2);
   font-size: var(--text-sm);
+}
+.turn {
+  display: contents;
+}
+.turn > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+  /* A skipped message has no content to hold its height, and the column shrank it to nothing. */
+  flex-shrink: 0;
 }
 .user {
   align-self: flex-end;
