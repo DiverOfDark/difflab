@@ -966,6 +966,8 @@ export interface Chat extends ChatSummary {
   /** false drops each finished turn's thought from the prompt. */
   keep_thinking: boolean
   messages: ChatMessage[]
+  /** Messages a read with `after` left out. */
+  before: number
   queued: QueuedMessage[]
   /** A project's chat: per reply id, the files that reply changed. */
   steps: Record<string, { step: string; files: string[] }>
@@ -977,7 +979,7 @@ export const startProjectChat = (project: string) => json<Chat>('/api/chats', po
 export const chatUndoReply = (id: number, message: number) =>
   json<Chat & { restored: string[] }>(chatUrl(id, `/messages/${message}/undo`), { method: 'POST' })
 export const startChat = () => json<Chat>('/api/chats', { method: 'POST' })
-export const readChat = (id: number) => json<Chat>(chatUrl(id))
+export const readChat = (id: number, after = 0) => json<Chat>(chatUrl(id, after ? `?after=${after}` : ''))
 export const patchChat = (
   id: number,
   body: { title?: string; system?: string; effort?: Chat['effort']; think_tokens?: number; keep_thinking?: boolean },
