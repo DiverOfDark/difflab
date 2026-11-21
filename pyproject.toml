@@ -11,7 +11,7 @@ dependencies = [
     "ddgs>=9.14.4",
     "diffusers>=0.40.0",
     "einops>=0.8.2",
-    "exllamav3>=1.5.3",
+    "exllamav3>=1.6.7",
     "fastapi>=0.141.1",
     "numpy>=2.5.3",
     "pillow>=12.3.0",
@@ -72,7 +72,7 @@ comfy-kitchen = { git = "https://github.com/Comfy-Org/comfy-kitchen", tag = "v0.
 # version - and because H3 and Qwen-Image-Edit ride on this and their key mappings were established
 # against one tree. 2.1 is wanted back some day, and it was pinned against this tree too.
 diffusers = { git = "https://github.com/huggingface/diffusers", rev = "8b3c707ebd3ec4881f4190cf42931da07eaf3b65" }
-exllamav3 = { git = "https://github.com/turboderp-org/exllamav3", tag = "v1.5.3" }
+exllamav3 = { git = "https://github.com/turboderp-org/exllamav3", tag = "v1.6.7" }
 
 # exllamav3's wheels stop at torch 2.13, so it builds from source against the environment's own 2.14.
 [tool.pixi.pypi-options]

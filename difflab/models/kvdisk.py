@@ -4,15 +4,16 @@ past the model's eviction and the server's restart.
 Plugs into ExLlamaV3 where its pinned-RAM tier (`CPUPageCache`) does, and as its `RecurrentCache`. On this hybrid
 model a cached page is only worth anything up to the last checkpoint before it, so whole chains are written at
 chosen checkpoints (`keep`) and nothing else is: a page the GPU evicts is not written, which would be gigabytes
-per judged clip.
+per judged clip. ExLlamaV3's own disk tier (1.6) cannot stand in: it keeps no page from a prompt's first picture
+on, placeholder ids being a process's own there.
 """
 
 import hashlib
+import json
 import os
 import shutil
 import sqlite3
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,10 @@ import torch
 from exllamav3.cache.recurrent import RecurrentCache
 from exllamav3.constants import PAGE_SIZE
 from exllamav3.generator.pagetable import tensor_hash_checksum
-from safetensors.torch import load_file, save_file
+from exllamav3.model.model_tp_fn import pack_stash, unpack_stash
+from exllamav3.version import __version__ as engine
+from safetensors import safe_open
+from safetensors.torch import save_file
 
 
 def anchors(ids: torch.Tensor, pages: int) -> list[bytes]:
@@ -91,6 +95,8 @@ class Shelf:
 class DiskPages:
     """`PageTable.cpu_tier`: what it reads (`entries`, `in`, `fetch`, `metrics`) and a `store` that only refreshes."""
 
+    disk_tier = None
+
     def __init__(self, shelf: Shelf, segments: list[torch.Tensor]) -> None:
         self.shelf, self.segments = shelf, segments
         self.page_bytes = sum(t[0].numel() * t.element_size() for t in self.segments)
@@ -153,72 +159,59 @@ class DiskPages:
 class DiskStates(RecurrentCache):  # type: ignore[misc]
     """`Generator.recurrent_cache`, which finds a checkpoint on disk as if it were held, and reads it in when used."""
 
-    def __init__(self, model: Any, max_size: int, cache: Any, shelf: Shelf) -> None:
-        super().__init__(model, max_size)
-        self.cache, self.shelf = cache, shelf
+    def __init__(self, model: Any, max_size: int, draft_model: Any, shelf: Shelf) -> None:
+        super().__init__(model, max_size, draft_model)
+        self.shelf = shelf
         self.on_disk: dict[bytes, int] = dict(shelf.db.execute("SELECT hash, position FROM states").fetchall())
-
-    def get(self, key: bytes, default: Any = None) -> Any:
-        if key in self:
-            return super().get(key)
-        if key in self.on_disk:
-            return {"position": self.on_disk[key]}
-        return default
 
     def has(self, key: bytes) -> bool:
         return key in self or key in self.on_disk
 
     def get_stashed(self, key: bytes, default: Any = None) -> Any:
         if key not in self and key in self.on_disk:
-            self._read(key)
+            self._insert(key, self._read(key), persist=False)
         return super().get_stashed(key, default)
 
-    def _layers(self) -> Iterator[Any]:
-        return iter(self.cache.get_all_recurrent_layers())
-
-    def _read(self, key: bytes) -> None:
+    def _read(self, key: bytes) -> Any:
         path = self.shelf.state_path(key)
-        tensors = load_file(path)
+        with safe_open(path, "pt") as held:
+            tensors = [held.get_tensor(str(index)) for index in range(len(held.keys()))]
+            stashed = unpack_stash(json.loads(held.metadata()["stash"]), tensors)
         _forget(path)
-        stashed: dict[Any, Any] = {"position": self.on_disk[key]}
-        for index, layer in enumerate(self._layers()):
-            stashed[layer] = tuple(
-                tensors[f"{index}.{part}"] for part in range(len(tensors)) if f"{index}.{part}" in tensors
-            )
-        stashed["checkpoint_size"] = sum(t.numel() * t.element_size() for t in tensors.values())
-        while self.update_total_size() + stashed["checkpoint_size"] > self.max_size and len(self):
-            self.popitem(last=False)
-        self[key] = stashed
-        self.update_total_size()
         self.shelf.db.execute("UPDATE states SET used = ? WHERE hash = ?", (time.time(), key))
+        return stashed
 
     def keep(self, key: bytes) -> None:
         if key in self.on_disk:
             return
         stashed = super().get_stashed(key)
-        tensors = {
-            f"{index}.{part}": tensor.contiguous()
-            for index, layer in enumerate(self._layers())
-            for part, tensor in enumerate(stashed[layer])
-        }
+        tensors: list[torch.Tensor] = []
+        shape = json.dumps(pack_stash(stashed, tensors))
         path = self.shelf.state_path(key)
-        save_file(tensors, path.with_suffix(".part"))
+        save_file(
+            {str(index): tensor.contiguous() for index, tensor in enumerate(tensors)},
+            path.with_suffix(".part"),
+            metadata={"stash": shape},
+        )
         path.with_suffix(".part").rename(path)
         _forget(path)
-        size = sum(t.numel() * t.element_size() for t in tensors.values())
         self.shelf.db.execute(
-            "INSERT OR REPLACE INTO states VALUES (?, ?, ?, ?)", (key, stashed["position"], size, time.time())
+            "INSERT OR REPLACE INTO states VALUES (?, ?, ?, ?)",
+            (key, stashed["position"], stashed["checkpoint_size"], time.time()),
         )
         self.on_disk[key] = stashed["position"]
 
 
 class DiskCache:
-    """Both halves over one folder per model and cache layout, so a checkpoint never meets pages of another shape."""
+    """Both halves over one folder per model, cache layout and engine version, so a checkpoint never meets pages
+    of another shape, nor K/V another version's kernels computed."""
 
     def __init__(self, root: Path, budget: int, generator: Any) -> None:
         caches = [generator.cache, *([generator.draft_cache] if generator.draft_cache is not None else [])]
-        segments = [t for cache in caches for layer in cache.layers.values() for t in layer.get_tensors()]
-        layout = repr([(tuple(t.shape[1:]), str(t.dtype)) for t in segments])
+        segments = [
+            t for cache in caches for layer in cache.layers.values() for t in layer.get_tensors() if t is not None
+        ]
+        layout = repr([engine, *((tuple(t.shape[1:]), str(t.dtype)) for t in segments)])
         folder = root / hashlib.sha256(layout.encode()).hexdigest()[:12]
         # The budget is one shelf's: a layout no longer loaded (other KV bits) kept its pages for good, 15 GB of
         # fp16 ones still there 17 days after the move to 8 bits.
@@ -227,10 +220,10 @@ class DiskCache:
                 shutil.rmtree(other, ignore_errors=True)
         self.shelf = Shelf(folder, budget)
         self.pages = DiskPages(self.shelf, segments)
-        self.states = DiskStates(generator.model, generator.recurrent_cache_size, generator.cache, self.shelf)
+        self.states = DiskStates(generator.model, generator.recurrent_cache_size, generator.draft_model, self.shelf)
         self.pagetable = generator.pagetable
         self.pages.attach(self.pagetable)
-        self.states.pagetable = self.pagetable
+        self.states.pagetable, self.states.pipeline = self.pagetable, generator.pipeline
         self.pagetable.cpu_tier = generator.cpu_page_cache = self.pages
         generator.recurrent_cache = self.states
 

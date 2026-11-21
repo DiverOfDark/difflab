@@ -89,6 +89,11 @@ class Exl3VL:
                 "draft_model": mtp,
                 "draft_cache": Cache(mtp, max_num_tokens=config.VLM_CONTEXT_TOKENS, max_batch_size=1, **quant),
                 "num_draft_tokens": config.VLM_DRAFT_TOKENS,
+                # Measured on ExLlamaV3 1.6.7 over five prompts, decode against neither set: 64 -> 72 tok/s on a
+                # story, 107 -> 129 on masked JSON, 76 -> 88 after a 25k-token prompt. Either alone gains
+                # nothing: the sparse head alone lost 12-28%.
+                "sparse_draft_head": 16384,
+                "dynamic_draft_tokens": 1,
             }
             mtp.load()
         tokenizer = Tokenizer.from_config(exl_config)
@@ -384,6 +389,9 @@ class Exl3VL:
 
     def unload(self) -> None:
         if self._parts is not None:
+            # Checkpoints go back to a process-wide pool that never frees them: unclosed, a retired
+            # generator's stay in host RAM beside the next load's.
+            self._parts["generator"].close()
             for model in self._parts["models"]:
                 model.unload()
         self._parts = None
