@@ -12,7 +12,7 @@ from difflab.models.exl3vl import Exl3VL
 def spec(checkpoint: str) -> models.ModelSpec:
     pinned = Checkpoint.parse(checkpoint)
     return models.ModelSpec(
-        name=f"vlm:{pinned.repo}",
+        name=f"vlm:{pinned.repo}" + (f"+{pinned.adapter.repo}" if pinned.adapter else ""),
         build=lambda: Exl3VL(pinned),
         # ~17 GB on the card, so it is heavy: evicted when anything else heavy is acquired. Not parked:
         # ExLlamaV3's kernels hold pointers into its tensors. Nor its files kept in tmpfs: loaded from
