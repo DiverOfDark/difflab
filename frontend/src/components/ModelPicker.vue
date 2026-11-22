@@ -10,6 +10,8 @@ const props = defineProps<{
   remembered: string[]
   role: string
   empty?: string
+  /** The code's own choices, listed first and never forgotten: [reference, name, note]. */
+  offered?: [string, string, string][]
   /** A VLM's field: a second box for the abliteration adapter that follows its `+`. */
   adapter?: boolean
 }>()
@@ -27,6 +29,8 @@ const field = ref<HTMLInputElement | null>(null)
 const REF = /^([\w.-]+\/[\w.-]+@[0-9a-f]{40}(:[^+]+)?(\+[\w.-]+\/[\w.-]+@[0-9a-f]{40}(:[^+]+)?)?|civitai:\d+@[0-9a-f]{64}:.+)$/
 
 function parts(value: string): { name: string; where: string } {
+  const own = props.offered?.find(([reference]) => reference === value)
+  if (own) return { name: own[1], where: own[2] }
   if (value.includes('+')) {
     const [model, adapter] = value.split('+', 2)
     const folder = adapter.split(':')[1]?.replace(/\/?\*$|^adapter_\*$/g, '').split('/').pop()
@@ -46,8 +50,9 @@ function parts(value: string): { name: string; where: string } {
 
 const current = computed(() => props.value ?? props.fallback)
 const shown = computed(() => parts(current.value))
+const shipped = computed(() => [...new Set([...(props.codeDefault ? [props.codeDefault] : []), ...(props.offered ?? []).map(([reference]) => reference)])])
 const options = computed(() => {
-  const all = [...(props.codeDefault ? [props.codeDefault] : []), ...props.remembered.filter((v) => v !== props.codeDefault)]
+  const all = [...shipped.value, ...props.remembered.filter((v) => !shipped.value.includes(v))]
   if (current.value && !all.includes(current.value)) all.push(current.value)
   return all
 })
@@ -161,7 +166,8 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', outside))
         </div>
         <span v-if="option && fit[option]" class="mark" :class="fit[option].level" :title="told(option)">{{ MARK[fit[option].level] }}</span>
         <span v-if="option === codeDefault" class="tag">default</span>
-        <button v-else-if="option && remembered.includes(option)" class="link" title="forget this model" @click.stop="emit('forget', option)">
+        <span v-else-if="shipped.includes(option)" class="tag">built in</span>
+        <button v-else-if="option && remembered.includes(option) && !shipped.includes(option)" class="link" title="forget this model" @click.stop="emit('forget', option)">
           ✕
         </button>
       </div>

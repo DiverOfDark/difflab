@@ -840,6 +840,8 @@ export interface SettingField {
   keyed: boolean
   advanced: boolean
   role: string
+  /** Models a role's picker lists before any was pasted: [reference, name, note]. */
+  offered?: [string, string, string][]
   multiple: boolean
 }
 
