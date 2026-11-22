@@ -53,14 +53,14 @@ def calm() -> bool:
     return time.time() >= _calm_until
 
 
-def room(needed: int, keep: str | None = None) -> bool:
-    """Frees the oldest copies until `needed` more bytes leave the reserve free; whether they do."""
+def room(needed: int, keep: str | None = None, reserve: int = config.HOST_RESERVE_BYTES) -> bool:
+    """Frees the oldest copies until `needed` more bytes leave `reserve` free; whether they do."""
     with _lock:
         for key in [key for key in _entries if key != keep]:
-            if available() - needed >= config.HOST_RESERVE_BYTES:
+            if available() - needed >= reserve:
                 break
             _release(key, "to make room")
-        return available() - needed >= config.HOST_RESERVE_BYTES
+        return available() - needed >= reserve
 
 
 def hold(key: str, size: int, release: Callable[[], None]) -> None:

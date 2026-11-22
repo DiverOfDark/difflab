@@ -131,6 +131,12 @@ IDLE_RELEASE_MINUTES = float(os.environ.get("DIFFLAB_IDLE_RELEASE_MINUTES", "10"
 # Idle and through a VLM job (2026-10-26) the machine swapped out 0 pages in 10 s and memory PSI some
 # avg10 read 0.00-0.01, so either limit is crossed only by real pressure.
 HOST_RESERVE_BYTES = int(float(os.environ.get("DIFFLAB_HOST_RESERVE_GB", "8")) * 1024**3)
+# A model a job needs, not a copy kept on the chance, may take RAM down to this. Measured loading a 125B MoE
+# with 320 of 512 experts a layer on the CPU (2026-11-22): its 18.6 GB of experts took 22.1 GB of MemAvailable,
+# the rest the expert workers' own processes; at the 5.6 GB left, memory PSI some avg10 peaked at 37% and was
+# 7% a minute later as the desktop swapped. The zram swap was already 93% full, so its pages went to NVMe.
+HOST_LOAD_RESERVE_BYTES = int(float(os.environ.get("DIFFLAB_HOST_LOAD_RESERVE_GB", "5")) * 1024**3)
+VLM_MOE_HOST_OVERHEAD_BYTES = int(3.5 * 1024**3)
 HOST_WATCH_SECONDS = 1.0
 HOST_SWAP_PAGES = 4096  # swapped out within one watch, 16 MB
 HOST_CALM_SECONDS = 600.0

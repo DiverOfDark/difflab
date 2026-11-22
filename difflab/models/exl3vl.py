@@ -87,10 +87,13 @@ class Exl3VL:
         if off_card:
             # The experts are pinned by ExLlamaV3's worker, a process of its own, so nothing here sees them
             # coming: a DiT parked in RAM (21.3 GB) left the 125B model's 18.6 GB of them without room.
-            if not hostcache.room(host_bytes):
+            wanted = host_bytes + config.VLM_MOE_HOST_OVERHEAD_BYTES
+            if not hostcache.room(wanted, reserve=config.HOST_LOAD_RESERVE_BYTES):
+                free = hostcache.available()
                 raise RuntimeError(
-                    f"{off_card} experts a layer on the CPU want {host_bytes / 1024**3:.1f} GB of host RAM, "
-                    f"{hostcache.available() / 1024**3:.1f} GB is free"
+                    f"{off_card} experts a layer on the CPU take {wanted / 1024**3:.1f} GB of host RAM and leave "
+                    f"{config.HOST_LOAD_RESERVE_BYTES / 1024**3:.0f} GB for the desktop: {free / 1024**3:.1f} GB "
+                    f"is free, {(wanted + config.HOST_LOAD_RESERVE_BYTES - free) / 1024**3:.1f} GB short"
                 )
             exl_config.infer_params.moe_cpu_split = off_card
             # Pinned, a CPU expert the prompt keeps choosing is moved into a spare slot on the card as it runs.

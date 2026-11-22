@@ -176,7 +176,7 @@ VLMS = (
     (
         VLM_LARGE,
         "Qwen3.8-Flash-Next 125B abliterated",
-        "62-71 tok/s · 85 GB download · loads in 30 s · needs 20 GB of RAM free",
+        "62-71 tok/s · 85 GB download · loads in 30 s · needs 27 GB of RAM free",
     ),
 )
 
