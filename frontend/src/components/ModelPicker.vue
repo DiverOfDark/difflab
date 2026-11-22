@@ -10,18 +10,28 @@ const props = defineProps<{
   remembered: string[]
   role: string
   empty?: string
+  /** A VLM's field: a second box for the abliteration adapter that follows its `+`. */
+  adapter?: boolean
 }>()
 const emit = defineEmits<{ pick: [value: string]; forget: [value: string] }>()
 
 const open = ref(false)
 const custom = ref('')
+const extra = ref('')
+/** The model an adapter is being picked for, while its repo's strengths are listed. */
+const base = ref('')
 const problem = ref('')
 const root = ref<HTMLElement | null>(null)
 const field = ref<HTMLInputElement | null>(null)
 
-const REF = /^([\w.-]+\/[\w.-]+@[0-9a-f]{40}(:.+)?|civitai:\d+@[0-9a-f]{64}:.+)$/
+const REF = /^([\w.-]+\/[\w.-]+@[0-9a-f]{40}(:[^+]+)?(\+[\w.-]+\/[\w.-]+@[0-9a-f]{40}(:[^+]+)?)?|civitai:\d+@[0-9a-f]{64}:.+)$/
 
-function parts(value: string) {
+function parts(value: string): { name: string; where: string } {
+  if (value.includes('+')) {
+    const [model, adapter] = value.split('+', 2)
+    const folder = adapter.split(':')[1]?.replace(/\/?\*$|^adapter_\*$/g, '').split('/').pop()
+    return { name: `${parts(model).name} + ${folder || parts(adapter.split(':')[0]).name}`, where: parts(model).where }
+  }
   if (!value) return { name: props.empty ?? 'none', where: props.empty ? 'Hugging Face or Civitai' : 'made on first load' }
   const civitai = value.match(/^civitai:(\d+)@[0-9a-f]{64}:(.+)$/)
   if (civitai) return { name: civitai[2].replace(/\.(safetensors|pth|bin)$/, ''), where: `civitai · version ${civitai[1]}` }
@@ -70,11 +80,23 @@ const files = ref<ModelChoice[]>([])
 
 async function useCustom() {
   const value = custom.value.trim()
+  const adapter = extra.value.trim()
   problem.value = ''
   files.value = []
-  if (REF.test(value)) return take(value)
+  base.value = ''
+  if (!adapter && REF.test(value)) return take(value)
   resolving.value = true
   try {
+    if (adapter) {
+      // No model typed: the adapter goes onto the one chosen now.
+      const model = value ? (REF.test(value) ? value : (await resolveModel(value, props.role)).value) : current.value
+      if (!model) throw new Error('name the model the adapter is for')
+      const found = await resolveModel(adapter, 'vlm-adapter')
+      if (found.value) return take(`${model.split('+')[0]}+${found.value}`)
+      base.value = model.split('+')[0]
+      files.value = found.choices ?? []
+      return
+    }
     const found = await resolveModel(value, props.role)
     if (found.choices?.length) {
       files.value = found.choices
@@ -90,8 +112,10 @@ async function useCustom() {
 
 function take(value: string) {
   custom.value = ''
+  extra.value = ''
   files.value = []
-  choose(value)
+  choose(base.value ? `${base.value}+${value}` : value)
+  base.value = ''
 }
 
 const size = (bytes: number) => (!bytes ? '' : bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`)
@@ -143,10 +167,17 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', outside))
       </div>
       <form class="custom" @submit.prevent="useCustom">
         <input ref="field" v-model="custom" placeholder="a Hugging Face or Civitai link, or org/repo@commit[:file]" spellcheck="false" />
-        <button type="submit" :disabled="!custom.trim() || resolving">{{ resolving ? 'Pinning…' : 'Use' }}</button>
+        <button type="submit" :disabled="!(custom.trim() || extra.trim()) || resolving">{{ resolving ? 'Pinning…' : 'Use' }}</button>
+        <input
+          v-if="adapter"
+          v-model="extra"
+          placeholder="optional: an abliteration adapter (rank-1 LoRA) for it, as a Hugging Face link"
+          title="stops a stock model refusing; with no model typed above, it goes onto the one chosen now"
+          spellcheck="false"
+        />
       </form>
       <div v-if="files.length" class="files">
-        <p class="pick">{{ files.length }} files here — pick one</p>
+        <p class="pick">{{ base ? `${files.length} strengths here — pick the gentlest that stops the refusals` : `${files.length} files here — pick one` }}</p>
         <div v-for="f in files" :key="f.value" class="option" :title="f.value" @click="take(f.value)">
           <div>
             <span class="name">{{ f.name.split('/').pop() }}</span>

@@ -310,6 +310,32 @@ def resolve(text: str, file: bool = False) -> list[Choice]:
     return [Choice(text, text, 0)]
 
 
+ADAPTER = "adapter_model.safetensors"
+
+
+def resolve_adapter(text: str) -> list[Choice]:
+    """A pasted page of PEFT adapters, as a VLM's model field takes one after its `+`: every folder holding
+    one, or the folder the link names."""
+    text = text.strip().split("#", 1)[0]
+    if not ((match := _HF_URL.match(text)) or (match := _HF_LOOSE.match(text))):
+        raise ValueError(f"{text!r}: not a Hugging Face repo")
+    repo, revision, path = match[1], match[2] or "main", urllib.parse.unquote(match[3] or "").rstrip("*").strip("/")
+    path = path.removesuffix(ADAPTER).removesuffix("adapter_").strip("/")
+    api = HfApi(token=token(HUGGINGFACE))
+    if not _REVISION.match(revision):
+        revision = api.model_info(repo, revision=urllib.parse.unquote(revision)).sha or revision
+    found = [
+        Choice(f"{repo}@{revision}:{folder + '/*' if folder else 'adapter_*'}", folder or repo.rsplit("/", 1)[-1], size)
+        for entry in api.list_repo_tree(repo, revision=revision, recursive=True)
+        if isinstance(entry, RepoFile) and entry.path.rsplit("/", 1)[-1] == ADAPTER
+        for folder, size in [(entry.path.rpartition("/")[0], entry.size or 0)]
+        if not path or folder == path
+    ]
+    if not found:
+        raise ValueError(f"{repo} holds no {ADAPTER}" + (f" in {path}" if path else ""))
+    return found
+
+
 def _hub_files(repo: str, revision: str) -> list[Choice]:
     tree = HfApi(token=token(HUGGINGFACE)).list_repo_tree(repo, revision=revision, recursive=True)
     found = [

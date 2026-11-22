@@ -26,7 +26,7 @@ import { ROLES } from '../roles'
 import { state } from '../store'
 
 const ROLE_NOTES: Record<string, string> = {
-  vlm: 'every question, prompt and plan, and the judge; loaded as published if it is already 4-bit, quantized to 4-bit as it loads if it is not quantized',
+  vlm: 'every question, prompt and plan, and the judge: an EXL3 repo with a vision tower. One larger than the card runs part on the CPU. A stock model takes an abliteration adapter in the second box',
   editor: 'edits photos and draws keyframes',
   'editor-21': 'the experimental engine: draws in its place when the engine is set to qwen-image-2.1',
   'editor-21-loras': 'stacked on Qwen-Image 2.1 in order; strength 0 turns one off without removing it',
@@ -367,6 +367,7 @@ const describe = (f: SettingField) =>
                   :fallback="String(r.uses[0].field.default)"
                   :code-default="String(r.uses[0].field.default)"
                   :role="r.role"
+                  :adapter="r.role === 'vlm'"
                   :remembered="remembered[r.role] ?? []"
                   @pick="(v) => pickRole(r.uses, v)"
                   @forget="(v) => forget(r.role, v)"

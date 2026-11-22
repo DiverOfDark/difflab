@@ -406,12 +406,15 @@ In the page: **Settings**. **This machine** changes the defaults every job start
 them for one production only. Models and LoRAs come from Hugging Face or Civitai; the tokens for gated or private
 files are saved on the same page. Each change shows what it would make stale before it is saved.
 
-The VLM's **model** field takes any EXL3 repo with a vision tower, written `org/repo@<commit>`. A mixture-of-experts
-model larger than the card loads too: the experts that do not fit run on the CPU from host RAM, so it needs about
-20 GB of RAM free and takes about 30 s to load. To stop a stock model refusing, add an abliteration adapter after a
-`+`: `org/repo@<commit>+org/adapter@<commit>`. Only a rank-1 adapter of one direction is applied. Where the adapter's
-repo holds several strengths, a folder each, name one: `...+org/adapter@<commit>:folder/*`; take the gentlest that
-stops the refusals, since a stronger one also bends ordinary answers.
+The VLM's **model** field (**Settings**, **Writing**) takes any EXL3 repo with a vision tower: open it, paste the
+repo's Hugging Face link and press **Use**. A mixture-of-experts model larger than the card loads too: the experts
+that do not fit run on the CPU from host RAM, so it needs about 20 GB of RAM free and takes about 30 s to load. To
+stop a stock model refusing, paste an abliteration adapter's link into the second box, with the model's link above
+it or with the first box empty to put it onto the model chosen now. Only a rank-1 adapter of one direction is
+applied. Where the adapter's repo holds several strengths, they are listed to pick from: take the gentlest that
+stops the refusals, since a stronger one also bends ordinary answers. The pair is then one entry in the field's
+list, so going back to the default model is one click. Written out it is `org/repo@<commit>+org/adapter@<commit>`,
+with `:folder/*` after the adapter for one strength of several.
 
 Over MCP: `take_settings` lists every field of the Take jobs with this machine's value; a single job can override
 any of them through its `settings` argument. Saving machine or production settings is done in the page.
