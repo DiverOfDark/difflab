@@ -1,9 +1,11 @@
-"""Qwen3.8-27B abliterated as turboderp's EXL3 on ExLlamaV3, its MTP head (kept at `mtp_bits: 4`) drafting."""
+"""Qwen3.8-27B abliterated as turboderp's EXL3 on ExLlamaV3, its MTP head (kept at `mtp_bits: 4`) drafting; or
+another EXL3 with a vision tower, a mixture of experts larger than the card among them."""
 
 import gc
 import hashlib
 import json
 import re
+import struct
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -16,6 +18,7 @@ from exllamav3.constants import PAGE_SIZE
 from exllamav3.generator.sampler import ArgmaxSampler, ComboSampler
 from exllamav3.tokenizer.mm_embedding import FIRST_MM_EMBEDDING_INDEX
 from PIL import Image
+from safetensors.torch import load_file
 from transformers import AutoTokenizer
 
 from difflab import config
@@ -69,6 +72,10 @@ class Exl3VL:
         exl_config = Config.from_directory(str(path))
         vision = Model.from_config(exl_config, component="vision")
         vision.load()
+        if off_card := _experts_off_card(path):
+            exl_config.infer_params.moe_cpu_split = off_card
+            # Pinned, a CPU expert the prompt keeps choosing is moved into a spare slot on the card as it runs.
+            exl_config.infer_params.moe_cpu_pinned_arena = True
         model = Model.from_config(exl_config)
         # One job at a time: every recurrent slot is 48 layers of linear-attention state, ~150 MB for
         # each draft position, and the default 16 slots do not fit beside the weights.
@@ -82,6 +89,10 @@ class Exl3VL:
             **quant,
         )
         model.load()
+        if self.checkpoint.adapter:
+            # One repo may hold several strengths of an adapter, a folder each: `repo@commit:folder/*` names one.
+            chosen = self.checkpoint.adapter
+            _ablate(model, chosen.path / Path(chosen.files[0]).parent if chosen.files else chosen.path)
         drafts: dict[str, Any] = {}
         if config.VLM_DRAFT_TOKENS:
             mtp = Model.from_config(exl_config, component="mtp")
@@ -105,7 +116,8 @@ class Exl3VL:
             recurrent_cache_size=config.VLM_RECURRENT_CACHE_BYTES,
             **drafts,
         )
-        root = config.VLM_DISK_CACHE_DIR / f"{self.checkpoint.repo.replace('/', '--')}@{self.checkpoint.revision}"
+        # The adapter is in the folder's name: pages computed without it are another model's.
+        root = config.VLM_DISK_CACHE_DIR / str(self.checkpoint).replace("/", "--")
         detail(f"{torch.cuda.memory_allocated() / 1024**3:.1f} GB")
         return {
             "disk": kvdisk.DiskCache(root, config.VLM_DISK_CACHE_BYTES, generator),
@@ -398,6 +410,65 @@ class Exl3VL:
         self._embedded.clear()
         gc.collect()
         torch.cuda.empty_cache()
+
+
+_EXPERT = re.compile(r"^(?!mtp\.).*\.layers\.\d+\.mlp\.experts\.")
+_BLOCK = re.compile(r"^(?:base_model\.model\.)?(.*\.layers\.\d+\.[^.]+)\..*\.lora_B\.weight$")
+
+
+def _experts_off_card(path: Path) -> int:
+    """How many of each layer's routed experts ExLlamaV3 is to run on the CPU: none for a model the card holds."""
+    count = int(json.loads((path / "config.json").read_text()).get("text_config", {}).get("num_experts", 0))
+    experts = others = 0
+    for file in path.glob("model*.safetensors"):
+        with file.open("rb") as raw:
+            header = json.loads(raw.read(struct.unpack("<Q", raw.read(8))[0]))
+        for name, entry in header.items():
+            if name != "__metadata__":
+                size = entry["data_offsets"][1] - entry["data_offsets"][0]
+                experts, others = (experts + size, others) if _EXPERT.match(name) else (experts, others + size)
+    room = torch.cuda.mem_get_info()[1] - others - config.VLM_MOE_RESERVE_BYTES
+    if not count or experts <= room:
+        return 0
+    return count - max(0, int(room * count / experts) // 16 * 16)
+
+
+def _ablate(model: Any, adapter: Path) -> None:
+    """Applies a rank-1 abliteration adapter as what it is, one direction taken out of what each block writes.
+
+    Not as ExLlamaV3's own LoRA: that reaches plain linears only, and this model's fused kernels pass most of
+    those by. Measured on a 125B MoE whose adapter names 144 projections, the 48 over routed experts not among
+    the linears: 8 of 8 requests refused without it, 6 of 8 with ExLlamaV3's LoRA, 0 of 8 this way. On a
+    projection its LoRA does reach, the change it made was this one to cosine 0.999997 and 1.0003 of the size."""
+    vectors = {
+        found.group(1): tensor.float()[:, 0]
+        for name, tensor in load_file(adapter / "adapter_model.safetensors").items()
+        if (found := _BLOCK.match(name)) and tensor.shape[1] == 1
+    }
+    if not vectors:
+        raise ValueError(f"{adapter.name}: no rank-1 adapter here, the only kind this applies")
+    first = next(iter(vectors.values()))
+    unit = first / first.norm()
+    if any(abs(torch.dot(vector / vector.norm(), unit).item()) < 0.999 for vector in vectors.values()):
+        raise ValueError(f"{adapter.name}: an adapter of more than one direction is not one this can apply")
+    blocks = {module.key: module for module in model}
+    for key, vector in vectors.items():
+        block, weight = blocks[key], vector.norm().item() * torch.sign(torch.dot(vector, unit)).item()
+        inner = block.forward
+        held: dict[tuple[torch.device, torch.dtype], torch.Tensor] = {}
+
+        # In place and two kernels a block: written as `out - w * (out @ d)[..., None] * d` over the 144 blocks
+        # of a 48-layer model, decode fell from 60-75 tok/s to 36-60.
+        def forward(*args: Any, inner: Any = inner, weight: float = weight, held: Any = held, **kwargs: Any) -> Any:
+            out = inner(*args, **kwargs)
+            place = (out.device, out.dtype)
+            if place not in held:
+                held[place] = unit.to(*place)
+            flat = out.view(-1, out.shape[-1])
+            flat.addmm_(flat @ held[place].unsqueeze(1), held[place].unsqueeze(0), alpha=-weight)
+            return out
+
+        block.forward = forward
 
 
 def _seen_tokens(ids: torch.Tensor) -> int:

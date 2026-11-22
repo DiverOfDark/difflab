@@ -74,6 +74,10 @@ VLM_REASONING_EFFORT = "low"
 VLM_WRITING_EFFORT = "medium"
 VLM_THINK_TOKENS = 4096
 VLM_RECURRENT_CACHE_BYTES = 1024**3  # host RAM, for reusing a prefix's linear-attention state
+# A mixture-of-experts VLM too large for the card keeps what experts fit beside this, the rest computed on the
+# CPU from host RAM. Measured on a 125B one of 512 experts a layer at 2.18 bpw, 192 of them on a 24 GB card:
+# 20.8 GiB with the KV cache above and the MTP head, before any picture.
+VLM_MOE_RESERVE_BYTES = 6 * 1024**3
 # Host RAM for images already embedded. A picture embedded afresh gets new placeholder token ids, so no
 # prompt holding it ever matches the paged cache past it; a repair re-read the whole plan or clip. A
 # 1280x736 frame is 920 tokens, ~9.4 MB: this holds one judged clip of 26 frames twice over.

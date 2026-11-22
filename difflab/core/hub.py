@@ -63,14 +63,18 @@ class Checkpoint:
     repo: str  # "Qwen/Qwen3.8-27B"
     revision: str  # a commit sha, so the folder is known before the download and never moves
     files: tuple[str, ...] = ()  # glob patterns inside the repo; none -> the whole repo
+    adapter: Checkpoint | None = None  # `base+adapter`: a VLM's abliteration adapter, fetched with it
 
     def __str__(self) -> str:
-        return f"{self.repo}@{self.revision}" + (":" + ",".join(self.files) if self.files else "")
+        whole = f"{self.repo}@{self.revision}" + (":" + ",".join(self.files) if self.files else "")
+        return f"{whole}+{self.adapter}" if self.adapter else whole
 
     @classmethod
     def parse(cls, text: str) -> Checkpoint:
-        repo, revision, rest = _split(text)
-        return cls(repo, revision, tuple(part for part in rest.split(",") if part))
+        base, plus, adapter = text.partition("+")
+        repo, revision, rest = _split(base)
+        files = tuple(part for part in rest.split(",") if part)
+        return cls(repo, revision, files, cls.parse(adapter) if plus else None)
 
     @property
     def path(self) -> Path:
@@ -105,6 +109,8 @@ class Checkpoint:
                 )
             marker.write_text(json.dumps({f.rfilename: f.size for f in wanted if f.size is not None}))
         modelstore.keep(self.path, stored, marker.name, _sizes(marker), self.repo)
+        if self.adapter:
+            self.adapter.fetch()
         return self.path
 
 
