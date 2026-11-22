@@ -7,7 +7,7 @@ import json
 import re
 import struct
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -74,10 +74,7 @@ class Exl3VL:
         try:
             return self._build(path, detail, loaded)
         except BaseException:
-            for model in reversed(loaded):
-                model.unload()
-            gc.collect()
-            torch.cuda.empty_cache()
+            _free(reversed(loaded))
             raise
 
     def _build(self, path: Path, detail: Callable[[str], None], loaded: list[Any]) -> dict[str, Any]:
@@ -428,12 +425,25 @@ class Exl3VL:
             # Checkpoints go back to a process-wide pool that never frees them: unclosed, a retired
             # generator's stay in host RAM beside the next load's.
             self._parts["generator"].close()
-            for model in self._parts["models"]:
-                model.unload()
+            _free(self._parts["models"])
         self._parts = None
         self._embedded.clear()
         gc.collect()
         torch.cuda.empty_cache()
+
+
+def _free(models: Iterable[Any]) -> None:
+    hosts: dict[int, Any] = {}
+    for model in models:
+        model.unload()
+        hosts |= {id(host): host for host in getattr(model.config, "moe_cpu_hosts", {}).values()}
+    # ExLlamaV3 stops a CPU expert worker when its last offloaded layer unloads, so one that never got a
+    # layer, or whose load failed first, stays with its pinned RAM until the process exits: ~11 GB was
+    # still held outside the server through a render after the VLM was gone, and memory pressure killed it.
+    for host in hosts.values():
+        host.shutdown()
+    gc.collect()
+    torch.cuda.empty_cache()
 
 
 _EXPERT = re.compile(r"^(?!mtp\.).*\.layers\.\d+\.mlp\.experts\.")
