@@ -33,12 +33,14 @@ def setting(
     advanced: bool = False,
     role: str = "",
     multiple: bool = False,
+    offered: tuple[tuple[str, str, str], ...] = (),
 ) -> Any:
     """A dataclass field with the metadata the page and the keys read. `keyed=False` for a knob that
     changes how a run is shown rather than what it makes. Fields of one `role` name the same model in
     different tools, and the page sets them together; a `multiple` one holds a list of them, one
     `reference*strength` per line. `DIFFLAB_MODEL_<ROLE>` in the environment or `.env` replaces a role's
-    default on one machine."""
+    default on one machine. `offered` are the models a role's picker lists before any was pasted, each
+    (reference, name, note); unlike `choices` they do not limit the field."""
     if role and (chosen := os.environ.get(f"DIFFLAB_MODEL_{role.upper().replace('-', '_')}")) is not None:
         default = chosen
     return dataclasses.field(
@@ -54,6 +56,7 @@ def setting(
             "advanced": advanced,
             "role": role,
             "multiple": multiple,
+            "offered": [list(one) for one in offered],
         },
     )
 
@@ -157,13 +160,32 @@ def _coerce(value: Any, kind: str) -> Any:
 # is described as asked rather than quietly softened; vision tower and MTP head kept, as turboderp's
 # 4.0 bpw EXL3 (16.5 GB).
 VLM = "turboderp/Huihui-Qwen3.8-27B-abliterated-exl3@718be252b757f8b7bda082d3cca746b8de314fd3"
+# The larger choice: Qwen3.8-Flash-Next, a 125B mixture of experts (6B active) as turboderp's 2.18 bpw EXL3
+# with the 8-bit n-gram table (85 GB), 320 of each layer's 512 experts on the CPU beside a 24 GB card. Stock, so
+# refusing: the adapter after the `+` is the gentlest of its repo's strengths, the only one of four tried that
+# left masked JSON and a story as the stock model wrote them, and of 8 requests the stock model refused it
+# refused none.
+VLM_LARGE = (
+    "turboderp/Qwen3.8-Flash-Next-exl3@7a1be2e7e365ffd26ff51bcfe9b34d90f05568f6"
+    "+nchapman/Qwen3.8-Flash-Next-Heretic-LoRA@e98a40d143b2133c90e6284721867d870f0fe1c9"
+    ":pareto/trial_001_ref79_kl0.0287/*"
+)
+# Speeds are decode on a 3090 over five prompts (2026-11-22).
+VLMS = (
+    (VLM, "Qwen3.8-27B abliterated", "72-127 tok/s · 17 GB download · loads in 6-9 s"),
+    (
+        VLM_LARGE,
+        "Qwen3.8-Flash-Next 125B abliterated",
+        "62-71 tok/s · 85 GB download · loads in 30 s · needs 20 GB of RAM free",
+    ),
+)
 
 
 @dataclass(frozen=True)
 class VlmSettings(Settings):
     """Qwen-VL, as `AILab_QwenVL_Advanced` ran it: 4-bit, max_tokens 2048, keep_model_loaded."""
 
-    checkpoint: str = setting(VLM, "model", "a Hugging Face repo at a pinned commit", role="vlm")
+    checkpoint: str = setting(VLM, "model", "a Hugging Face repo at a pinned commit", role="vlm", offered=VLMS)
     max_new_tokens: int = setting(2048, "max new tokens", "a cap, not a target", low=1, advanced=True)
     temperature: float = setting(0.7, "temperature", "lower repeats, higher invents", low=0, high=2, advanced=True)
     top_p: float = setting(
@@ -191,14 +213,14 @@ class ChatSettings(VlmSettings):
 class DirectorSettings(Settings):
     """The VLM the director asks with. Its sampling stays the code's, tuned with its prompts (`tools/direct`)."""
 
-    checkpoint: str = setting(VLM, "model", "a Hugging Face repo at a pinned commit", role="vlm")
+    checkpoint: str = setting(VLM, "model", "a Hugging Face repo at a pinned commit", role="vlm", offered=VLMS)
 
 
 @dataclass(frozen=True)
 class JudgeSettings(Settings):
     """The VLM as a continuity supervisor over every keyframe, clip and drawn reference."""
 
-    checkpoint: str = setting(VLM, "model", "a Hugging Face repo at a pinned commit", role="vlm")
+    checkpoint: str = setting(VLM, "model", "a Hugging Face repo at a pinned commit", role="vlm", offered=VLMS)
     # The score is the worst grade, 0, 0.5 or 1: at 0.5 a small flaw passes and anything wrong is made
     # again. Never 0: every render is judged.
     gate: float = setting(0.5, "gate", "the score a keyframe or clip needs before it is made again", low=0.1, high=1.0)

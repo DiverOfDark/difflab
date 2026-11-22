@@ -368,6 +368,7 @@ const describe = (f: SettingField) =>
                   :code-default="String(r.uses[0].field.default)"
                   :role="r.role"
                   :adapter="r.role === 'vlm'"
+                  :offered="r.uses[0].field.offered"
                   :remembered="remembered[r.role] ?? []"
                   @pick="(v) => pickRole(r.uses, v)"
                   @forget="(v) => forget(r.role, v)"

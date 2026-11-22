@@ -406,8 +406,10 @@ In the page: **Settings**. **This machine** changes the defaults every job start
 them for one production only. Models and LoRAs come from Hugging Face or Civitai; the tokens for gated or private
 files are saved on the same page. Each change shows what it would make stale before it is saved.
 
-The VLM's **model** field (**Settings**, **Writing**) takes any EXL3 repo with a vision tower: open it, paste the
-repo's Hugging Face link and press **Use**. A mixture-of-experts model larger than the card loads too: the experts
+The VLM's **model** field (**Settings**, **Writing**) lists two models of difflab's own: **Qwen3.8-27B abliterated**,
+the default and the faster, and **Qwen3.8-Flash-Next 125B abliterated**, larger and slower to load (85 GB download,
+about 20 GB of RAM free). Click the field and pick one. It also takes any other EXL3 repo with a vision tower: paste
+the repo's Hugging Face link and press **Use**. A mixture-of-experts model larger than the card loads too: the experts
 that do not fit run on the CPU from host RAM, so it needs about 20 GB of RAM free and takes about 30 s to load. To
 stop a stock model refusing, paste an abliteration adapter's link into the second box, with the model's link above
 it or with the first box empty to put it onto the model chosen now. Only a rank-1 adapter of one direction is
