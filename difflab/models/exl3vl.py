@@ -22,7 +22,7 @@ from safetensors.torch import load_file
 from transformers import AutoTokenizer
 
 from difflab import config
-from difflab.core import ui
+from difflab.core import hostcache, ui
 from difflab.core.hub import Checkpoint
 from difflab.models import kvdisk
 
@@ -68,11 +68,33 @@ class Exl3VL:
         return self._parts
 
     def _load(self, path: Path, detail: Callable[[str], None]) -> dict[str, Any]:
+        # A load that fails part way otherwise keeps what it put on the card: 17 GB was left behind by a CPU
+        # expert worker short of host RAM, and the next load then found no room for the model.
+        loaded: list[Any] = []
+        try:
+            return self._build(path, detail, loaded)
+        except BaseException:
+            for model in reversed(loaded):
+                model.unload()
+            gc.collect()
+            torch.cuda.empty_cache()
+            raise
+
+    def _build(self, path: Path, detail: Callable[[str], None], loaded: list[Any]) -> dict[str, Any]:
         detail(f"from {ui.link(path)}")
         exl_config = Config.from_directory(str(path))
         vision = Model.from_config(exl_config, component="vision")
+        loaded.append(vision)
         vision.load()
-        if off_card := _experts_off_card(path):
+        off_card, host_bytes = _experts_off_card(path)
+        if off_card:
+            # The experts are pinned by ExLlamaV3's worker, a process of its own, so nothing here sees them
+            # coming: a DiT parked in RAM (21.3 GB) left the 125B model's 18.6 GB of them without room.
+            if not hostcache.room(host_bytes):
+                raise RuntimeError(
+                    f"{off_card} experts a layer on the CPU want {host_bytes / 1024**3:.1f} GB of host RAM, "
+                    f"{hostcache.available() / 1024**3:.1f} GB is free"
+                )
             exl_config.infer_params.moe_cpu_split = off_card
             # Pinned, a CPU expert the prompt keeps choosing is moved into a spare slot on the card as it runs.
             exl_config.infer_params.moe_cpu_pinned_arena = True
@@ -88,6 +110,7 @@ class Exl3VL:
             max_history=config.VLM_DRAFT_TOKENS,
             **quant,
         )
+        loaded.append(model)
         model.load()
         if self.checkpoint.adapter:
             # One repo may hold several strengths of an adapter, a folder each: `repo@commit:folder/*` names one.
@@ -106,6 +129,7 @@ class Exl3VL:
                 "sparse_draft_head": 16384,
                 "dynamic_draft_tokens": 1,
             }
+            loaded.append(mtp)
             mtp.load()
         tokenizer = Tokenizer.from_config(exl_config)
         generator = Generator(
@@ -416,8 +440,9 @@ _EXPERT = re.compile(r"^(?!mtp\.).*\.layers\.\d+\.mlp\.experts\.")
 _BLOCK = re.compile(r"^(?:base_model\.model\.)?(.*\.layers\.\d+\.[^.]+)\..*\.lora_B\.weight$")
 
 
-def _experts_off_card(path: Path) -> int:
-    """How many of each layer's routed experts ExLlamaV3 is to run on the CPU: none for a model the card holds."""
+def _experts_off_card(path: Path) -> tuple[int, int]:
+    """How many of each layer's routed experts ExLlamaV3 is to run on the CPU, and their bytes: none for a model
+    the card holds."""
     count = int(json.loads((path / "config.json").read_text()).get("text_config", {}).get("num_experts", 0))
     experts = others = 0
     for file in path.glob("model*.safetensors"):
@@ -429,8 +454,9 @@ def _experts_off_card(path: Path) -> int:
                 experts, others = (experts + size, others) if _EXPERT.match(name) else (experts, others + size)
     room = torch.cuda.mem_get_info()[1] - others - config.VLM_MOE_RESERVE_BYTES
     if not count or experts <= room:
-        return 0
-    return count - max(0, int(room * count / experts) // 16 * 16)
+        return 0, 0
+    off_card = count - max(0, int(room * count / experts) // 16 * 16)
+    return off_card, experts * off_card // count
 
 
 def _ablate(model: Any, adapter: Path) -> None:
