@@ -54,6 +54,11 @@ class Worker(threading.Thread):
                 # Between jobs, not at an idle queue: a judge's retries and the next run kept the queue busy
                 # for hours and every one of them ran on the old code (2026-10-25). Queued jobs wait in the DB.
                 print("difflab: restarting between jobs", flush=True)
+                # Unloaded first: a VLM with experts on the CPU has worker processes, which abort when the
+                # server is replaced under them. Two core files, 22.8 and 2.4 GB, in the working directory.
+                from difflab.core import models
+
+                models.registry.release()
                 # `orig_argv`, not `argv`: under `-m` argv[0] is the module's file, which run as a
                 # script cannot import its own package.
                 os.execv(sys.executable, sys.orig_argv)
