@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { approveMade, outputUrl, readQueue, redoKeyframe, rerollShot, steerQueue, type Production, type QueueRow, type RenderQueue } from '../../api'
+import { approveMade, outputUrl, readQueue, redoKeyframe, rerollShot, steerQueue, thumbUrl, type Production, type QueueRow, type RenderQueue } from '../../api'
 import { length, type StageId } from '../../production'
 import { state } from '../../store'
 
@@ -132,7 +132,7 @@ const problems = computed(() => chapters.value.reduce((n, [, list]) => n + list.
         </div>
         <p v-if="!reviews.length" class="note pad">Nothing to review.</p>
         <div v-for="r in reviews" :key="r.id" class="clip" :class="{ on: r.id === focus }">
-          <video v-if="r.clip.video" class="thumb" :src="outputUrl(r.clip.video)" muted loop preload="metadata" @mouseenter="($event.target as HTMLVideoElement).play()" @mouseleave="($event.target as HTMLVideoElement).pause()" />
+          <video v-if="r.clip.video" class="thumb" :src="outputUrl(r.clip.video)" :poster="thumbUrl(r.clip.video)" muted loop preload="none" @mouseenter="($event.target as HTMLVideoElement).play()" @mouseleave="($event.target as HTMLVideoElement).pause()" />
           <img v-else-if="r.still" class="thumb" :src="outputUrl(r.still)" alt="" />
           <div v-else class="thumb empty mono">{{ r.label }}</div>
           <div class="what">
