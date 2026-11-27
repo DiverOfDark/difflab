@@ -250,7 +250,7 @@ const openPath = (path: string) => router.push(`/projects/${props.slug}/${path}`
           <span v-if="m.state === 'failed'" class="fail">{{ m.error }}</span>
           <div v-if="m.media.length" class="media">
             <template v-for="p in m.media" :key="p">
-              <video v-if="isVideo(p)" :src="mediaUrl(p)" controls preload="metadata" />
+              <video v-if="isVideo(p)" :src="mediaUrl(p)" :poster="thumbUrl(p)" controls preload="none" />
               <img v-else :src="thumbUrl(p)" alt="" loading="lazy" decoding="async" />
             </template>
           </div>

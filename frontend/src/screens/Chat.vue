@@ -515,7 +515,7 @@ function waiting(message: ChatMessage): string {
           </div>
           <div v-if="shown(message).length" class="media">
             <template v-for="path in shown(message)" :key="path">
-              <video v-if="VIDEO.test(path)" :src="fileUrl(path)" controls preload="metadata" />
+              <video v-if="VIDEO.test(path)" :src="fileUrl(path)" :poster="thumbUrl(path)" controls preload="none" />
               <audio v-else-if="SOUND.test(path)" :src="fileUrl(path)" controls preload="none" />
               <img v-else :src="thumbUrl(path)" :alt="nameOf(path)" loading="lazy" decoding="async" @click="view(path)" />
             </template>
@@ -548,7 +548,7 @@ function waiting(message: ChatMessage): string {
         <article v-for="queued in chat.queued" :key="`q${queued.id}`" class="message user queued">
           <div v-if="queued.media.length" class="media">
             <template v-for="path in queued.media" :key="path">
-              <video v-if="VIDEO.test(path)" :src="fileUrl(path)" controls preload="metadata" />
+              <video v-if="VIDEO.test(path)" :src="fileUrl(path)" :poster="thumbUrl(path)" controls preload="none" />
               <audio v-else-if="SOUND.test(path)" :src="fileUrl(path)" controls />
               <img v-else :src="thumbUrl(path)" :alt="nameOf(path)" loading="lazy" />
             </template>
