@@ -406,16 +406,18 @@ In the page: **Settings**. **This machine** changes the defaults every job start
 them for one production only. Models and LoRAs come from Hugging Face or Civitai; the tokens for gated or private
 files are saved on the same page. Each change shows what it would make stale before it is saved.
 
-The VLM's **model** field (**Settings**, **Writing**) lists two models of difflab's own: **Qwen3.8-27B abliterated**,
-the default and the faster, and **Qwen3.8-Flash-Next 125B abliterated**, larger and slower to load (85 GB download,
-about 27 GB of RAM free). Click the field and pick one. It also takes any other EXL3 repo with a vision tower: paste
+The VLM's **model** field (**Settings**, **Writing**) lists three models of difflab's own: **Qwen3.8-27B
+abliterated**, the default; **Qwen4-35B-A3B abliterated**, newer and faster to answer, better at agent work and as good
+at pictures (39 GB download, 13-35 s to load); and **Qwen3.8-Flash-Next 125B abliterated**, larger and slower to load
+(85 GB download, about 27 GB of RAM free). Click the field and pick one. It also takes any other EXL3 repo with a vision tower: paste
 the repo's Hugging Face link and press **Use**. A mixture-of-experts model larger than the card loads too: the experts
 that do not fit run on the CPU from host RAM, so it needs their size and 3.5 GB more free, with 5 GB left over for the
 desktop (27 GB for the 125B), and takes about 30 s to load. If the chat fails saying it is short, close other
 programs and ask again. To stop a stock model refusing, paste an abliteration adapter's link into the second box,
-with the model's link above it or with the first box empty to put it onto the model chosen now. Only a rank-1
-adapter of one direction is applied. Where the adapter's repo holds several strengths, they are listed to pick from: take the gentlest that
-stops the refusals, since a stronger one also bends ordinary answers. The pair is then one entry in the field's
+with the model's link above it or with the first box empty to put it onto the model chosen now. Only an adapter that
+takes a few directions out of what each layer writes, at one strength, is applied (rank 1 or more); any other kind,
+such as a trained or rank-50 one, is refused when the model loads. Where the adapter's repo holds several strengths,
+they are listed to pick from: take the gentlest that stops the refusals, since a stronger one also bends ordinary answers. The pair is then one entry in the field's
 list, so going back to the default model is one click. Written out it is `org/repo@<commit>+org/adapter@<commit>`,
 with `:folder/*` after the adapter for one strength of several.
 

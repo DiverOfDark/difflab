@@ -170,9 +170,18 @@ VLM_LARGE = (
     "+nchapman/Qwen3.8-Flash-Next-Heretic-LoRA@e98a40d143b2133c90e6284721867d870f0fe1c9"
     ":pareto/trial_001_ref79_kl0.0287/*"
 )
-# Speeds are decode on a 3090 over five prompts (2026-11-22).
+# Qwen4-35B-A3B, a 35B mixture of experts (3B active), as turboderp's 3.65 bpw EXL3: 18 GB of weights, all on a
+# 24 GB card, and a 20.8 GB n-gram table read from disk. Needs ExLlamaV3 1.7.0. The adapter removes a 2-D refusal
+# subspace from every residual writer of layers 8-33 at strength 1.5; on a 3090 the stock model refused 2 of 2
+# requests and with it 0 of 3, stories, JSON and numbered pictures unchanged (2026-12-05).
+VLM_QWEN4 = (
+    "turboderp/Qwen4-35B-A3B-exl3@4e07bf6fa3dcf1a1d9cd6d7c0a05e37854e2e493"
+    "+OpenUncensored/Qwen4-35B-A3B-Uncensored-LoRA@9ee1c4d4a1857b24a48693361224671d3b54e30c"
+)
+# Speeds are decode on a 3090 over five prompts (2026-11-22; Qwen4 2026-12-05).
 VLMS = (
     (VLM, "Qwen3.8-27B abliterated", "72-127 tok/s · 17 GB download · loads in 6-9 s"),
+    (VLM_QWEN4, "Qwen4-35B-A3B abliterated", "97-153 tok/s · 39 GB download · loads in 13-35 s"),
     (
         VLM_LARGE,
         "Qwen3.8-Flash-Next 125B abliterated",

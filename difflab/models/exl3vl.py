@@ -269,15 +269,27 @@ class Exl3VL:
         seen = [hashlib.sha256(image.tobytes()).hexdigest() + f"{image.mode}{image.size}" for image in shown]
         embeddings = [self._embedding(parts, image, name) for image, name in zip(shown, seen, strict=True)]
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}] if system else []
+        template = parts["template"].chat_template
+        numbering = len(shown) > 1 if numbered is None else numbered
+        # Qwen4's template ignores `add_vision_id`, and prompts name pictures by number: written as Qwen3.8's.
+        labels = numbering and "add_vision_id" not in template
+        pictures = 0
         for turn in turns:
-            content = [
-                {"type": "image"} if isinstance(part, Image.Image) else {"type": "text", "text": part}
-                for part in turn.said
-            ]
+            content: list[dict[str, Any]] = []
+            for part in turn.said:
+                if isinstance(part, Image.Image):
+                    pictures += 1
+                    content += [{"type": "text", "text": f"Picture {pictures}: "}] if labels else []
+                    content.append({"type": "image"})
+                else:
+                    content.append({"type": "text", "text": part})
             message: dict[str, Any] = {"role": turn.role, "content": content, "reasoning_content": turn.thought}
             if turn.calls:
                 message["tool_calls"] = [{"function": call} for call in turn.calls]
             messages.append(message)
+        # Qwen3.8's efforts are low, medium and xhigh; Qwen4's low, high and xhigh, and it raises on any other.
+        if effort == "medium" and "'medium'" not in template:
+            effort = "high"
         prompt = parts["template"].apply_chat_template(
             messages,
             tools=list(tools) or None,
@@ -286,7 +298,7 @@ class Exl3VL:
             enable_thinking=effort is not None,
             preserve_thinking=keep_thinking,
             **({"reasoning_effort": effort} if effort else {}),
-            add_vision_id=len(shown) > 1 if numbered is None else numbered,
+            add_vision_id=numbering,
         )
         for embedding in embeddings:
             prompt = prompt.replace(IMAGE_SLOT, embedding.text_alias, 1)
@@ -473,38 +485,45 @@ def _experts_off_card(path: Path) -> tuple[int, int]:
 
 
 def _ablate(model: Any, adapter: Path) -> None:
-    """Applies a rank-1 abliteration adapter as what it is, one direction taken out of what each block writes.
+    """Applies an abliteration adapter as what it is, `W' = W - s B Bᵀ W` on every module of a block, so a
+    subspace taken out of what the block writes. `lora_A` is not read: the edit is taken to remove, not add.
 
     Not as ExLlamaV3's own LoRA: that reaches plain linears only, and this model's fused kernels pass most of
     those by. Measured on a 125B MoE whose adapter names 144 projections, the 48 over routed experts not among
     the linears: 8 of 8 requests refused without it, 6 of 8 with ExLlamaV3's LoRA, 0 of 8 this way. On a
     projection its LoRA does reach, the change it made was this one to cosine 0.999997 and 1.0003 of the size."""
-    vectors = {
-        found.group(1): tensor.float()[:, 0]
-        for name, tensor in load_file(adapter / "adapter_model.safetensors").items()
-        if (found := _BLOCK.match(name)) and tensor.shape[1] == 1
-    }
-    if not vectors:
-        raise ValueError(f"{adapter.name}: no rank-1 adapter here, the only kind this applies")
-    first = next(iter(vectors.values()))
-    unit = first / first.norm()
-    if any(abs(torch.dot(vector / vector.norm(), unit).item()) < 0.999 for vector in vectors.values()):
-        raise ValueError(f"{adapter.name}: an adapter of more than one direction is not one this can apply")
+    rank = json.loads((adapter / "adapter_config.json").read_text())["r"]
+    found: dict[str, list[torch.Tensor]] = {}
+    for name, tensor in load_file(adapter / "adapter_model.safetensors").items():
+        if match := _BLOCK.match(name):
+            found.setdefault(match.group(1), []).append(tensor.float())
+    if not found:
+        raise ValueError(f"{adapter.name}: no LoRA over a block's modules here")
     blocks = {module.key: module for module in model}
-    for key, vector in vectors.items():
-        block, weight = blocks[key], vector.norm().item() * torch.sign(torch.dot(vector, unit)).item()
+    for key, parts in found.items():
+        basis, strengths, _ = torch.linalg.svd(parts[0], full_matrices=False)
+        basis, weight = basis[:, :rank], strengths[0].item() / (parts[0].shape[1] / rank) ** 0.5
+        for part in parts:
+            # A fused expert tensor holds every expert's `rank` columns, so its strength is spread over them all.
+            spread = torch.linalg.svdvals(part)[:rank] / (part.shape[1] / rank) ** 0.5
+            off = (part - basis @ (basis.T @ part)).norm() / part.norm()
+            if off > 1e-2 or not torch.allclose(spread, spread.new_full((rank,), weight), 1e-2):
+                raise ValueError(f"{adapter.name}: {key} is not one subspace taken out at one strength")
+        block = blocks[key]
         inner = block.forward
         held: dict[tuple[torch.device, torch.dtype], torch.Tensor] = {}
 
         # In place and two kernels a block: written as `out - w * (out @ d)[..., None] * d` over the 144 blocks
         # of a 48-layer model, decode fell from 60-75 tok/s to 36-60.
-        def forward(*args: Any, inner: Any = inner, weight: float = weight, held: Any = held, **kwargs: Any) -> Any:
+        def forward(
+            *args: Any, inner: Any = inner, basis: Any = basis, weight: float = weight, held: Any = held, **kwargs: Any
+        ) -> Any:
             out = inner(*args, **kwargs)
             place = (out.device, out.dtype)
             if place not in held:
-                held[place] = unit.to(*place)
+                held[place] = basis.to(*place)
             flat = out.view(-1, out.shape[-1])
-            flat.addmm_(flat @ held[place].unsqueeze(1), held[place].unsqueeze(0), alpha=-weight)
+            flat.addmm_(flat @ held[place], held[place].T, alpha=-weight)
             return out
 
         block.forward = forward
