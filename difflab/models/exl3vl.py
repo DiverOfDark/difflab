@@ -18,13 +18,12 @@ from exllamav3.constants import PAGE_SIZE
 from exllamav3.generator.sampler import ArgmaxSampler, ComboSampler
 from exllamav3.tokenizer.mm_embedding import FIRST_MM_EMBEDDING_INDEX
 from PIL import Image
-from safetensors.torch import load_file
 from transformers import AutoTokenizer
 
 from difflab import config
 from difflab.core import hostcache, ui
 from difflab.core.hub import Checkpoint
-from difflab.models import kvdisk
+from difflab.models import abliterate, kvdisk
 
 # The chat template writes this for every image; the vision model's alias brings its own start and end.
 IMAGE_SLOT = "<|vision_start|><|image_pad|><|vision_end|>"
@@ -65,6 +64,12 @@ class Exl3VL:
         if self._parts is None:
             with ui.loading(f"Loading VLM ({self.checkpoint.repo.rsplit('/', 1)[-1]})") as detail:
                 self._parts = self._load(self.checkpoint.fetch(), detail)
+                if self.checkpoint.abliterate:
+                    try:
+                        abliterate.own(self.checkpoint, self._parts, self._refusal_probe, detail)
+                    except BaseException:
+                        self.unload()
+                        raise
         return self._parts
 
     def _load(self, path: Path, detail: Callable[[str], None]) -> dict[str, Any]:
@@ -115,7 +120,10 @@ class Exl3VL:
         if self.checkpoint.adapter:
             # One repo may hold several strengths of an adapter, a folder each: `repo@commit:folder/*` names one.
             chosen = self.checkpoint.adapter
-            _ablate(model, chosen.path / Path(chosen.files[0]).parent if chosen.files else chosen.path)
+            abliterate.remove(
+                model,
+                abliterate.adapter_plan(chosen.path / Path(chosen.files[0]).parent if chosen.files else chosen.path),
+            )
         drafts: dict[str, Any] = {}
         if config.VLM_DRAFT_TOKENS:
             mtp = Model.from_config(exl_config, component="mtp")
@@ -153,6 +161,11 @@ class Exl3VL:
             "stops": [tokenizer.eos_token_id, tokenizer.single_id("<|im_end|>")],
             "thought": tokenizer.single_id("</think>"),
         }
+
+    def _refusal_probe(self, request: str) -> str:
+        return self.ask(
+            None, request, max_new_tokens=48, temperature=0, top_p=1, top_k=0, seed=0, echo=False, effort=None
+        )
 
     def ask(
         self,
@@ -462,7 +475,6 @@ def _free(models: Iterable[Any]) -> None:
 
 
 _EXPERT = re.compile(r"^(?!mtp\.).*\.layers\.\d+\.mlp\.experts\.")
-_BLOCK = re.compile(r"^(?:base_model\.model\.)?(.*\.layers\.\d+\.[^.]+)\..*\.lora_B\.weight$")
 
 
 def _experts_off_card(path: Path) -> tuple[int, int]:
@@ -482,51 +494,6 @@ def _experts_off_card(path: Path) -> tuple[int, int]:
         return 0, 0
     off_card = count - max(0, int(room * count / experts) // 16 * 16)
     return off_card, experts * off_card // count
-
-
-def _ablate(model: Any, adapter: Path) -> None:
-    """Applies an abliteration adapter as what it is, `W' = W - s B Bᵀ W` on every module of a block, so a
-    subspace taken out of what the block writes. `lora_A` is not read: the edit is taken to remove, not add.
-
-    Not as ExLlamaV3's own LoRA: that reaches plain linears only, and this model's fused kernels pass most of
-    those by. Measured on a 125B MoE whose adapter names 144 projections, the 48 over routed experts not among
-    the linears: 8 of 8 requests refused without it, 6 of 8 with ExLlamaV3's LoRA, 0 of 8 this way. On a
-    projection its LoRA does reach, the change it made was this one to cosine 0.999997 and 1.0003 of the size."""
-    rank = json.loads((adapter / "adapter_config.json").read_text())["r"]
-    found: dict[str, list[torch.Tensor]] = {}
-    for name, tensor in load_file(adapter / "adapter_model.safetensors").items():
-        if match := _BLOCK.match(name):
-            found.setdefault(match.group(1), []).append(tensor.float())
-    if not found:
-        raise ValueError(f"{adapter.name}: no LoRA over a block's modules here")
-    blocks = {module.key: module for module in model}
-    for key, parts in found.items():
-        basis, strengths, _ = torch.linalg.svd(parts[0], full_matrices=False)
-        basis, weight = basis[:, :rank], strengths[0].item() / (parts[0].shape[1] / rank) ** 0.5
-        for part in parts:
-            # A fused expert tensor holds every expert's `rank` columns, so its strength is spread over them all.
-            spread = torch.linalg.svdvals(part)[:rank] / (part.shape[1] / rank) ** 0.5
-            off = (part - basis @ (basis.T @ part)).norm() / part.norm()
-            if off > 1e-2 or not torch.allclose(spread, spread.new_full((rank,), weight), 1e-2):
-                raise ValueError(f"{adapter.name}: {key} is not one subspace taken out at one strength")
-        block = blocks[key]
-        inner = block.forward
-        held: dict[tuple[torch.device, torch.dtype], torch.Tensor] = {}
-
-        # In place and two kernels a block: written as `out - w * (out @ d)[..., None] * d` over the 144 blocks
-        # of a 48-layer model, decode fell from 60-75 tok/s to 36-60.
-        def forward(
-            *args: Any, inner: Any = inner, basis: Any = basis, weight: float = weight, held: Any = held, **kwargs: Any
-        ) -> Any:
-            out = inner(*args, **kwargs)
-            place = (out.device, out.dtype)
-            if place not in held:
-                held[place] = basis.to(*place)
-            flat = out.view(-1, out.shape[-1])
-            flat.addmm_(flat @ held[place], held[place].T, alpha=-weight)
-            return out
-
-        block.forward = forward
 
 
 def _seen_tokens(ids: torch.Tensor) -> int:

@@ -406,23 +406,29 @@ In the page: **Settings**. **This machine** changes the defaults every job start
 them for one production only. Models and LoRAs come from Hugging Face or Civitai; the tokens for gated or private
 files are saved on the same page. Each change shows what it would make stale before it is saved.
 
-The VLM's **model** field (**Settings**, **Writing**) lists three models of difflab's own: **Qwen3.8-27B
-abliterated**, the default; **Qwen4-35B-A3B abliterated**, newer and faster to answer, better at agent work and as good
-at pictures (39 GB download, 13-35 s to load); and **Qwen3.8-Flash-Next 125B abliterated**, larger and slower to load
-(85 GB download, about 27 GB of RAM free). Click the field and pick one. It also takes any other EXL3 repo with a vision tower: paste
-the repo's Hugging Face link and press **Use**. A mixture-of-experts model larger than the card loads too: the experts
-that do not fit run on the CPU from host RAM, so it needs their size and 3.5 GB more free, with 5 GB left over for the
-desktop (27 GB for the 125B), and takes about 30 s to load. If the chat fails saying it is short, close other
-programs and ask again. To stop a stock model refusing, paste an abliteration adapter's link into the second box,
-with the model's link above it or with the first box empty to put it onto the model chosen now. Only an adapter that
-takes a few directions out of what each layer writes, at one strength, is applied (rank 1 or more); any other kind,
-such as a trained or rank-50 one, is refused when the model loads. Where the adapter's repo holds several strengths,
-they are listed to pick from: take the gentlest that stops the refusals, since a stronger one also bends ordinary answers. The pair is then one entry in the field's
-list, so going back to the default model is one click. Written out it is `org/repo@<commit>+org/adapter@<commit>`,
-with `:folder/*` after the adapter for one strength of several.
+The VLM's **model** field (**Settings**, **Writing**) lists three models of difflab's own: **Huihui-Qwen3.8-27B
+abliterated**, the default; **Qwen4-35B-A3B**, newer and faster to answer, better at agent work and as good at
+pictures (39 GB download, 8-35 s to load); and **Qwen3.8-Flash-Next 125B**, larger and slower to load (85 GB
+download, about 27 GB of RAM free). Click the field and pick one. It also takes any other EXL3 repo with a vision
+tower: paste the repo's Hugging Face link and press **Use**. A mixture-of-experts model larger than the card loads
+too: the experts that do not fit run on the CPU from host RAM, so it needs their size and 3.5 GB more free, with 5 GB
+left over for the desktop (27 GB for the 125B), and takes about 30 s to load. If the chat fails saying it is short,
+close other programs and ask again.
 
 Over MCP: `take_settings` lists every field of the Take jobs with this machine's value; a single job can override
 any of them through its `settings` argument. Saving machine or production settings is done in the page.
+
+# Stop the VLM refusing
+The VLM declines a request, or softens it, and you want the model to answer as asked.
+
+In the page: **Settings**, **Writing**, under the VLM's **model** field, tick **Remove refusals**. It is ticked for
+a stock model unless you untick it, and greyed out for weights whose repo says they are abliterated already. The
+first load with it asks the model 256 requests and finds the directions it refuses along, takes them out of what each
+middle layer writes, and checks 32 requests it has not seen, raising the strength until no more than 2 are refused:
+about a minute more for Qwen4, three for the 125B, once. The result is kept under `output/abliteration/`, so later loads take as long as without
+it. A model written `org/repo@<commit>+org/adapter@<commit>` from before still loads with its downloaded adapter.
+
+Over MCP: a job's `settings` take the model as `org/repo@<commit>+abliterate`.
 
 # Free disk space
 See what takes space besides the models, and clear the caches.

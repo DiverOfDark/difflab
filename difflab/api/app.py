@@ -733,15 +733,11 @@ def list_models() -> dict[str, list[str]]:
 @app.post("/api/models/resolve")
 async def resolve_model(request: Request) -> dict[str, Any]:
     """`{"text": ..., "role": ...}`: a pasted Hugging Face or Civitai page, pinned as a model field of `role`
-    stores it - `value` when it means one file, `choices` to pick from when the page holds several. Role
-    `vlm-adapter` pins what follows a VLM's `+`."""
+    stores it - `value` when it means one file, `choices` to pick from when the page holds several."""
     body = await request.json()
     role, text = str(body.get("role", "")), str(body.get("text", ""))
     try:
-        if role == "vlm-adapter":
-            found = await asyncio.to_thread(hub.resolve_adapter, text)
-        else:
-            found = await asyncio.to_thread(hub.resolve, text, settings.takes_file(role))
+        found = await asyncio.to_thread(hub.resolve, text, settings.takes_file(role))
     except (ValueError, KeyError, OSError) as problem:
         raise HTTPException(400, str(problem)) from problem
     if len(found) == 1:
