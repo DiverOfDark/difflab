@@ -162,30 +162,20 @@ def _coerce(value: Any, kind: str) -> Any:
 VLM = "turboderp/Huihui-Qwen3.8-27B-abliterated-exl3@718be252b757f8b7bda082d3cca746b8de314fd3"
 # The larger choice: Qwen3.8-Flash-Next, a 125B mixture of experts (6B active) as turboderp's 2.18 bpw EXL3
 # with the 8-bit n-gram table (85 GB), 320 of each layer's 512 experts on the CPU beside a 24 GB card. Stock, so
-# refusing: the adapter after the `+` is the gentlest of its repo's strengths, the only one of four tried that
-# left masked JSON and a story as the stock model wrote them, and of 8 requests the stock model refused it
-# refused none.
-VLM_LARGE = (
-    "turboderp/Qwen3.8-Flash-Next-exl3@7a1be2e7e365ffd26ff51bcfe9b34d90f05568f6"
-    "+nchapman/Qwen3.8-Flash-Next-Heretic-LoRA@e98a40d143b2133c90e6284721867d870f0fe1c9"
-    ":pareto/trial_001_ref79_kl0.0287/*"
-)
+# refusing until its directions are taken out (`+abliterate`).
+VLM_LARGE = "turboderp/Qwen3.8-Flash-Next-exl3@7a1be2e7e365ffd26ff51bcfe9b34d90f05568f6"
 # Qwen4-35B-A3B, a 35B mixture of experts (3B active), as turboderp's 3.65 bpw EXL3: 18 GB of weights, all on a
-# 24 GB card, and a 20.8 GB n-gram table read from disk. Needs ExLlamaV3 1.7.0. The adapter removes a 2-D refusal
-# subspace from every residual writer of layers 8-33 at strength 1.5; on a 3090 the stock model refused 2 of 2
-# requests and with it 0 of 3, stories, JSON and numbered pictures unchanged (2026-12-05).
-VLM_QWEN4 = (
-    "turboderp/Qwen4-35B-A3B-exl3@4e07bf6fa3dcf1a1d9cd6d7c0a05e37854e2e493"
-    "+OpenUncensored/Qwen4-35B-A3B-Uncensored-LoRA@9ee1c4d4a1857b24a48693361224671d3b54e30c"
-)
-# Speeds are decode on a 3090 over five prompts (2026-11-22; Qwen4 2026-12-05).
+# 24 GB card, and a 20.8 GB n-gram table read from disk. Needs ExLlamaV3 1.7.0. Stock, so refusing until its
+# directions are taken out (`+abliterate`).
+VLM_QWEN4 = "turboderp/Qwen4-35B-A3B-exl3@4e07bf6fa3dcf1a1d9cd6d7c0a05e37854e2e493"
+# Speeds are decode on a 3090 over five prompts (2026-11-22; Qwen4 and the 125B without thinking, 2026-12-05).
 VLMS = (
-    (VLM, "Qwen3.8-27B abliterated", "72-127 tok/s · 17 GB download · loads in 6-9 s"),
-    (VLM_QWEN4, "Qwen4-35B-A3B abliterated", "97-153 tok/s · 39 GB download · loads in 13-35 s"),
+    (VLM, "Huihui-Qwen3.8-27B abliterated", "72-127 tok/s · 17 GB download · loads in 6-9 s"),
+    (VLM_QWEN4, "Qwen4-35B-A3B", "97-156 tok/s · 39 GB download · loads in 8-35 s"),
     (
         VLM_LARGE,
-        "Qwen3.8-Flash-Next 125B abliterated",
-        "62-71 tok/s · 85 GB download · loads in 30 s · needs 27 GB of RAM free",
+        "Qwen3.8-Flash-Next 125B",
+        "58-89 tok/s · 85 GB download · loads in 30 s · needs 27 GB of RAM free",
     ),
 )
 

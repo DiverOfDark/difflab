@@ -12,23 +12,29 @@ const props = defineProps<{
   empty?: string
   /** The code's own choices, listed first and never forgotten: [reference, name, note]. */
   offered?: [string, string, string][]
-  /** A VLM's field: a second box for the abliteration adapter that follows its `+`. */
-  adapter?: boolean
+  /** A VLM's field: a checkmark that has difflab take the model's refusals out, as `+abliterate`. */
+  abliterate?: boolean
 }>()
 const emit = defineEmits<{ pick: [value: string]; forget: [value: string] }>()
 
 const open = ref(false)
 const custom = ref('')
-const extra = ref('')
-/** The model an adapter is being picked for, while its repo's strengths are listed. */
-const base = ref('')
 const problem = ref('')
 const root = ref<HTMLElement | null>(null)
 const field = ref<HTMLInputElement | null>(null)
 
 const REF = /^([\w.-]+\/[\w.-]+@[0-9a-f]{40}(:[^+]+)?(\+[\w.-]+\/[\w.-]+@[0-9a-f]{40}(:[^+]+)?)?|civitai:\d+@[0-9a-f]{64}:.+)$/
 
+const SUFFIX = '+abliterate'
+const bare = (value: string) => (value.endsWith(SUFFIX) ? value.slice(0, -SUFFIX.length) : value)
+/** Weights that refuse nothing already: named so by their repo, or carrying a downloaded adapter. */
+const abliterated = (value: string) =>
+  (value.includes('+') && !value.endsWith(SUFFIX)) || /abliterat|heretic|uncensored/i.test(value.split('@')[0])
+/** Whether a model picked from the list gets the checkmark: the last state it was set to. */
+const wanted = ref(true)
+
 function parts(value: string): { name: string; where: string } {
+  if (value.endsWith(SUFFIX)) return parts(bare(value))
   const own = props.offered?.find(([reference]) => reference === value)
   if (own) return { name: own[1], where: own[2] }
   if (value.includes('+')) {
@@ -52,10 +58,15 @@ const current = computed(() => props.value ?? props.fallback)
 const shown = computed(() => parts(current.value))
 const shipped = computed(() => [...new Set([...(props.codeDefault ? [props.codeDefault] : []), ...(props.offered ?? []).map(([reference]) => reference)])])
 const options = computed(() => {
-  const all = [...shipped.value, ...props.remembered.filter((v) => !shipped.value.includes(v))]
-  if (current.value && !all.includes(current.value)) all.push(current.value)
+  const all = [...shipped.value]
+  for (const value of [...props.remembered, current.value].map(bare)) if (value && !all.includes(value)) all.push(value)
   return all
 })
+const removing = computed(() => current.value.endsWith(SUFFIX) || abliterated(current.value))
+function remove(on: boolean) {
+  wanted.value = on
+  emit('pick', bare(current.value) + (on ? SUFFIX : ''))
+}
 
 const fit = reactive<Record<string, ModelFit>>({})
 function ask(value: string) {
@@ -75,7 +86,7 @@ const told = (value: string) => {
 }
 
 function choose(value: string) {
-  emit('pick', value)
+  emit('pick', props.abliterate && wanted.value && !abliterated(value) ? value + SUFFIX : value)
   open.value = false
 }
 
@@ -85,23 +96,11 @@ const files = ref<ModelChoice[]>([])
 
 async function useCustom() {
   const value = custom.value.trim()
-  const adapter = extra.value.trim()
   problem.value = ''
   files.value = []
-  base.value = ''
-  if (!adapter && REF.test(value)) return take(value)
+  if (REF.test(value)) return take(value)
   resolving.value = true
   try {
-    if (adapter) {
-      // No model typed: the adapter goes onto the one chosen now.
-      const model = value ? (REF.test(value) ? value : (await resolveModel(value, props.role)).value) : current.value
-      if (!model) throw new Error('name the model the adapter is for')
-      const found = await resolveModel(adapter, 'vlm-adapter')
-      if (found.value) return take(`${model.split('+')[0]}+${found.value}`)
-      base.value = model.split('+')[0]
-      files.value = found.choices ?? []
-      return
-    }
     const found = await resolveModel(value, props.role)
     if (found.choices?.length) {
       files.value = found.choices
@@ -117,10 +116,8 @@ async function useCustom() {
 
 function take(value: string) {
   custom.value = ''
-  extra.value = ''
   files.value = []
-  choose(base.value ? `${base.value}+${value}` : value)
-  base.value = ''
+  choose(value)
 }
 
 const size = (bytes: number) => (!bytes ? '' : bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`)
@@ -148,6 +145,18 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', outside))
       <span class="where">{{ shown.where }}</span>
       <span class="caret">▾</span>
     </button>
+    <label
+      v-if="abliterate"
+      class="ablate"
+      :title="
+        abliterated(current)
+          ? 'these weights refuse nothing already'
+          : 'difflab finds the directions this model refuses along and takes them out of what each layer writes; the first load with it works them out, a minute or two'
+      "
+    >
+      <input type="checkbox" :checked="removing" :disabled="abliterated(current)" @change="remove(($event.target as HTMLInputElement).checked)" />
+      Remove refusals
+    </label>
     <p v-if="fit[current] && fit[current].level !== 'ok'" class="fit" :class="fit[current].level" :title="told(current)">
       {{ MARK[fit[current].level] }} {{ said(fit[current]) }}
     </p>
@@ -156,7 +165,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', outside))
         v-for="option in options"
         :key="option"
         class="option"
-        :class="{ on: option === current }"
+        :class="{ on: option === bare(current) }"
         :title="option"
         @click="choose(option)"
       >
@@ -167,23 +176,21 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', outside))
         <span v-if="option && fit[option]" class="mark" :class="fit[option].level" :title="told(option)">{{ MARK[fit[option].level] }}</span>
         <span v-if="option === codeDefault" class="tag">default</span>
         <span v-else-if="shipped.includes(option)" class="tag">built in</span>
-        <button v-else-if="option && remembered.includes(option) && !shipped.includes(option)" class="link" title="forget this model" @click.stop="emit('forget', option)">
+        <button
+          v-else-if="option && remembered.some((v) => bare(v) === option)"
+          class="link"
+          title="forget this model"
+          @click.stop="remembered.filter((v) => bare(v) === option).forEach((v) => emit('forget', v))"
+        >
           ✕
         </button>
       </div>
       <form class="custom" @submit.prevent="useCustom">
         <input ref="field" v-model="custom" placeholder="a Hugging Face or Civitai link, or org/repo@commit[:file]" spellcheck="false" />
-        <button type="submit" :disabled="!(custom.trim() || extra.trim()) || resolving">{{ resolving ? 'Pinning…' : 'Use' }}</button>
-        <input
-          v-if="adapter"
-          v-model="extra"
-          placeholder="optional: an abliteration adapter (rank-1 LoRA) for it, as a Hugging Face link"
-          title="stops a stock model refusing; with no model typed above, it goes onto the one chosen now"
-          spellcheck="false"
-        />
+        <button type="submit" :disabled="!custom.trim() || resolving">{{ resolving ? 'Pinning…' : 'Use' }}</button>
       </form>
       <div v-if="files.length" class="files">
-        <p class="pick">{{ base ? `${files.length} strengths here — pick the gentlest that stops the refusals` : `${files.length} files here — pick one` }}</p>
+        <p class="pick">{{ files.length }} files here — pick one</p>
         <div v-for="f in files" :key="f.value" class="option" :title="f.value" @click="take(f.value)">
           <div>
             <span class="name">{{ f.name.split('/').pop() }}</span>
@@ -327,6 +334,16 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', outside))
   margin: 6px 8px 2px;
   font-size: 11px;
   color: var(--dim);
+}
+
+.ablate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 2px 0;
+  font-size: 11px;
+  color: var(--dim);
+  cursor: pointer;
 }
 
 .fit {

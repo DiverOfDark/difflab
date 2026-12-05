@@ -85,6 +85,8 @@ VLM_EMBEDDING_CACHE_BYTES = 512 * 1024**2
 # On NVMe, not RAM: only the openings prompts share (`Exl3VL.ask`'s system and steady images), each a
 # ~150 MB linear-attention checkpoint plus 16 MB of KV a page. Read through the page cache, dropped after.
 VLM_DISK_CACHE_DIR = OUTPUT_DIR / "kvcache"
+# Each `+abliterate` model's refusal directions, found on its first load: 0.7 MB for a 40-layer model.
+VLM_ABLITERATION_DIR = OUTPUT_DIR / "abliteration"
 VLM_DISK_CACHE_BYTES = 40 * 1024**3
 
 # What a chat hands the VLM of its attachments. A photo at 1 MP is ~1k vision tokens; a video is a frame

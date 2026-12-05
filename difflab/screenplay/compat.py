@@ -347,7 +347,7 @@ def _trained_on(header: hub.Header) -> str | None:
 
 def _vlm(value: str) -> Fit:
     pinned = hub.Checkpoint.parse(value)
-    if value in [offered for offered, _, _ in VLMS]:
+    if value.removesuffix(f"+{hub.ABLITERATE}") in [offered for offered, _, _ in VLMS]:
         return Fit(OK, "fits · one of difflab's own")
     config = hub.config_json(pinned)
     reference = hub.config_json(hub.Checkpoint.parse(default("vlm")))
