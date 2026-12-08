@@ -34,18 +34,52 @@ ENV COMFY_CUDA_ARCHS=${COMFY_CUDA_ARCHS} \
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# GitHub resets the runner's git fetches now and then: one run lost three attempts to a reset diffusers
+# fetch, a truncated layer upload and the same fetch again. A retry resumes from the cache mount.
+#
+# pixi logs a source build's output only at uv's debug level, and without it the hours of kernel builds
+# print nothing. Raw, that log filled BuildKit's 2 MiB step limit 23 minutes in, before exllamav3 began:
+# uv's 250-character span prefix on every line, setuptools' 3,000 per-file lines for diffusers, and a
+# kilobyte of flags on each of torch's ninja lines. The sed keeps the build's own output and each
+# object's [n/total].
+#
+# What survives in the mount is the compiled wheels and the git checkouts, pruned whether or not the
+# install worked, so a failed build saves no gigabytes of downloads as the kernels cache.
+COPY --chmod=755 <<'EOF' /usr/local/bin/pixi-install
+#!/bin/bash
+set -o pipefail
+log=$(mktemp)
+for try in 1 2 3; do
+    RUST_LOG=uv_build_frontend=debug pixi install --locked -e prod "$@" 2>&1 | tee "$log" | sed -uE \
+        -e 's/DEBUG (build\{[^}]*\}:)?run_python_script\{[^}]*\}: ?//' \
+        -e '/^(copying|adding|creating|running|writing|reading|listing|removing|byte-compiling) /d' \
+        -e 's/^(\[[0-9]+\/[0-9]+\]) .* -o [^ ]*\/([^ /]+).*/\1 \2/'
+    status=$?
+    [ "$status" -eq 0 ] && break
+    tail -n 40 "$log" | grep -qiE 'connection (reset|refused|closed)|timed out|recv failure|could not resolve|error sending request|unexpected eof|error decoding response|status code 5[0-9]{2}|tls' || break
+    [ "$try" -lt 3 ] && echo "pixi-install: network error, try $((try + 1)) of 3 in 30 s" && sleep 30
+done
+rm -rf "$log" .pixi/tmp
+find /root/.cache/rattler/cache -mindepth 1 -maxdepth 1 ! -name uv-cache -exec rm -rf {} +
+find /root/.cache/rattler/cache/uv-cache -mindepth 1 -maxdepth 1 ! -name sdists-v9 ! -name git-v0 -exec rm -rf {} +
+exit "$status"
+EOF
+
 WORKDIR /app
 COPY pyproject.toml pixi.lock toolchain.sh ck-jobs.cmake ./
-# The mount is pixi's whole cache, since uv moves a built wheel into place from elsewhere in it; what
-# survives the step is the compiled wheels and comfy-kitchen's checkout. A changed lock re-downloads the
-# rest in minutes, where the kernels are hours on a CI runner. One per architecture, because the wheel
-# cache does not key on it. pixi logs a source build's output only at uv's debug level, and without
-# it the hours of kernel builds print nothing.
+# The mount is pixi's whole cache, since uv moves a built wheel into place from elsewhere in it. A changed
+# lock re-downloads the rest in minutes, where the kernels are hours on a CI runner. One per architecture,
+# because the wheel cache does not key on it.
+#
+# Three steps so the log times each and a retry within a run resumes after the last one that finished:
+# everything that downloads, then comfy-kitchen (20 minutes from scratch on the CI runner), then exllamav3
+# (47), which builds against the environment's torch.
 RUN --mount=type=cache,id=difflab-kernels-${COMFY_CUDA_ARCHS},target=/root/.cache/rattler/cache \
-    RUST_LOG=uv_build_frontend=debug pixi install --locked -e prod \
-    && rm -rf .pixi/tmp \
-    && find /root/.cache/rattler/cache -mindepth 1 -maxdepth 1 ! -name uv-cache -exec rm -rf {} + \
-    && find /root/.cache/rattler/cache/uv-cache -mindepth 1 -maxdepth 1 ! -name sdists-v9 ! -name git-v0 -exec rm -rf {} +
+    pixi-install --skip comfy-kitchen --skip exllamav3
+RUN --mount=type=cache,id=difflab-kernels-${COMFY_CUDA_ARCHS},target=/root/.cache/rattler/cache \
+    pixi-install --skip exllamav3
+RUN --mount=type=cache,id=difflab-kernels-${COMFY_CUDA_ARCHS},target=/root/.cache/rattler/cache \
+    pixi-install
 
 # Conda packages are kept when python or ffmpeg needs them, or when they put files in site-packages,
 # since a PyPI dependency they satisfy was not installed again; cuda-cudart because exllamav3_ext's
