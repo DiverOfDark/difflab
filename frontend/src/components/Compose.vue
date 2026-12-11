@@ -22,10 +22,12 @@ const MODES = [
   { id: 'upscale', give: 'a finished mp4', get: 'the same cut, larger' },
 ] as const
 
-// Measured on 2026-10-17/18 on this machine: 2.1 at ~32 s an edit, H3's 3 s clip at 0.98 MP at ~2 min.
+// Measured on this machine: 2.1 at ~32 s an edit, H3's 3 s clip at 0.98 MP at ~2 min (2026-10-17/18); Ideogram 4.6
+// at 36 s a 2 MP edit, 28 s a 2 MP picture from words (2026-12-11).
 const ENGINES = [
   { id: 'qwen-image-edit', name: 'Qwen Edit', give: 'edits the start photo', get: 'the AIO, 8 steps' },
   { id: 'qwen-image-2.1', name: 'Qwen 2.1', give: 'edits the start, or draws fresh without one', get: '~30 s' },
+  { id: 'ideogram-4.6', name: 'Ideogram 4.6', give: 'edits the start, or draws fresh without one', get: '~35 s' },
   { id: 'minimax-h3', name: 'MiniMax H3', give: 'plays the edit out as a clip from the start', get: 'last frame · ~2 min' },
 ] as const
 
@@ -39,8 +41,14 @@ const USES: Record<string, string[]> = {
   video: ['words', 'photos', 'video', 'delivery', 'vlm'],
   upscale: ['clip', 'finish', 'delivery'],
 }
-/** Without a start the canvas is fresh, and only Qwen-Image 2.1 draws one: the engine is not asked. */
+/** Without a start the canvas is fresh: Ideogram 4.6 draws it when chosen, Qwen-Image 2.1 otherwise. */
 const drawing = (j: Job) => j.mode === 'picture' && !j.start
+/** The engine a picture job runs on, once a fresh canvas is taken into account. */
+const engineOf = (j: Job) => {
+  const chosen = j.edit.engine ?? 'qwen-image-edit'
+  if (!drawing(j)) return chosen
+  return chosen === 'ideogram-4.6' ? chosen : 'qwen-image-2.1'
+}
 /** An H3 edit is sampled on the video model, on knobs of its own. */
 const h3Edit = computed(() => job.value.mode === 'picture' && job.value.start && job.value.edit.engine === 'minimax-h3')
 
@@ -60,8 +68,10 @@ const tags = computed(() => {
   if (ltx.value) return j.photos.length > 1 ? j.photos.map((_, i) => (i ? `Image ${i}` : 'first frame')) : undefined
   if (h3Edit.value && j.edit.opening_h3 === 'free') return j.photos.map((_, i) => `<Picture ${i + 1}>`)
   if (j.mode !== 'picture' || j.photos.length < 2 || h3Edit.value) return undefined
-  const aio = !drawing(j) && (j.edit.engine ?? 'qwen-image-edit') === 'qwen-image-edit'
-  return j.photos.map((_, i) => (aio ? `Picture ${i + 1}` : `<image${i + 1}>`))
+  const used = engineOf(j)
+  if (used === 'qwen-image-edit') return j.photos.map((_, i) => `Picture ${i + 1}`)
+  if (used === 'ideogram-4.6') return j.photos.map((_, i) => `image ${i + 1}`)
+  return j.photos.map((_, i) => `<image${i + 1}>`)
 })
 
 function setBatching(on: boolean) {
@@ -69,9 +79,12 @@ function setBatching(on: boolean) {
   // A batch's items are the starts; the photos left beside them are only references.
   if (on && job.value.mode === 'picture') job.value.start = false
 }
-/** Only 2.1 draws on a fresh canvas; the others edit a photo, so the first one uploaded is the start. */
+/** Only 2.1 and Ideogram draw on a fresh canvas; the others edit a photo, so the first one uploaded is the start. */
 const needsStart = computed(
-  () => job.value.mode === 'picture' && !batching.value && (job.value.edit.engine ?? 'qwen-image-edit') !== 'qwen-image-2.1',
+  () =>
+    job.value.mode === 'picture' &&
+    !batching.value &&
+    !['qwen-image-2.1', 'ideogram-4.6'].includes(job.value.edit.engine ?? 'qwen-image-edit'),
 )
 watch(
   () => [needsStart.value, job.value.start],
@@ -125,9 +138,11 @@ interface Knob {
   options?: [string, string][]
 }
 
-/** What the chosen engine will run: the Turbo's own 8, the base model's or the AIO's own field. */
+/** What the chosen engine will run: Ideogram's, the Turbo's own 8, the base model's or the AIO's own field. */
 const editSteps = (job: Job) => {
-  if (!drawing(job) && job.edit.engine !== 'qwen-image-2.1') return job.edit.steps
+  const used = engineOf(job)
+  if (used === 'ideogram-4.6') return job.edit.steps_46 ?? 12
+  if (used !== 'qwen-image-2.1') return job.edit.steps
   return (job.edit.turbo ?? true) ? 8 : (job.edit.steps_21 ?? 40)
 }
 
@@ -277,7 +292,8 @@ const groups = computed(() => {
     })
   if (shows('edit')) {
     const creating = drawing(j)
-    const is21 = creating || j.edit.engine === 'qwen-image-2.1'
+    const is21 = engineOf(j) === 'qwen-image-2.1'
+    const is46 = engineOf(j) === 'ideogram-4.6'
     const turbo = is21 && (j.edit.turbo ?? true)
     const aspect: Knob = {
       key: 'aspect',
@@ -325,7 +341,7 @@ const groups = computed(() => {
       })
     else
       out.push({
-        title: is21 ? 'Qwen-Image 2.1 · experimental' : 'Qwen Image Edit',
+        title: is46 ? 'Ideogram 4.6 · experimental' : is21 ? 'Qwen-Image 2.1 · experimental' : 'Qwen Image Edit',
         meta: `${editSteps(j)} steps · seed ${j.edit.seed}`,
         rows: [
           ...(creating ? [aspect] : reshape(j)),
@@ -343,7 +359,40 @@ const groups = computed(() => {
                 },
               ]
             : []),
-          ...(turbo
+          ...(is46
+            ? [
+                {
+                  key: 'steps',
+                  hint: "Ideogram's own preset is 12.",
+                  ...num(
+                    () => j.edit.steps_46 ?? 12,
+                    (n) => (j.edit.steps_46 = n),
+                  ),
+                },
+                {
+                  key: 'cfg',
+                  hint: 'Ideogram 4.6 is sampled without guidance: 1. Above it the negative prompt costs a second pass.',
+                  ...num(
+                    () => j.edit.cfg_46 ?? 1,
+                    (n) => (j.edit.cfg_46 = n),
+                  ),
+                },
+                ...(creating
+                  ? []
+                  : [
+                      {
+                        key: 'snapback',
+                        hint: "Puts back the start photo's pixels the edit left alone. Off for a restyle of the whole picture, which it can partly undo.",
+                        get: () => String(j.edit.snapback ?? true),
+                        set: (v: string) => (j.edit.snapback = v === 'true'),
+                        options: [
+                          ['true', 'on · unchanged pixels kept'],
+                          ['false', 'off · every pixel redrawn'],
+                        ] as [string, string][],
+                      },
+                    ]),
+              ]
+            : turbo
             ? []
             : is21
               ? [

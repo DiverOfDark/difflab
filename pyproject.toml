@@ -14,6 +14,7 @@ dependencies = [
     "exllamav3>=1.7.0",
     "fastapi>=0.141.1",
     "numpy>=2.5.3",
+    "opencv-python-headless>=5.1.0",  # Ideogram 4.6's snapback
     "pillow>=12.3.0",
     "python-multipart>=0.0.32",
     "pyyaml>=6.0.3",
@@ -124,6 +125,8 @@ extend-immutable-calls = ["difflab.core.settings.setting", "setting"]
 "difflab/prompts.py" = ["E501"]
 "difflab/models/minimax_h3/prompts.py" = ["E501"]
 "difflab/models/ltx25/prompts.py" = ["E501"]
+# Vendored from diffusers, kept close to upstream so a later diff against it stays readable.
+"difflab/models/ideogram46/transformer.py" = ["E501", "N812", "RUF012", "RUF059"]
 "difflab/screenplay/words.py" = ["E501"]
 
 [tool.mypy]
@@ -141,3 +144,7 @@ follow_imports = "skip"
 [[tool.mypy.overrides]]
 module = "difflab.models.processors"
 disallow_subclassing_any = false  # subclasses transformers processors, which are Any to mypy
+
+[[tool.mypy.overrides]]
+module = "difflab.models.ideogram46.transformer"
+ignore_errors = true  # vendored from diffusers, which is not typed to this project's strictness

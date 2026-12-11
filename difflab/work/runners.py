@@ -127,7 +127,7 @@ def run_chat(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]
 
 
 def run_create_image(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    chosen = EditSettings(**settings).with_(engine="qwen-image-2.1")
+    chosen = EditSettings(**settings).creating()
     made = edit_image.create(str(inputs["prompt"]), str(inputs["aspect"]), chosen, _references(inputs))
     png = media.save(made, chosen.model_stem, chosen.seed, announce=False)
     return {"image": store.relative(png)}

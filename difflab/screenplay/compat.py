@@ -78,6 +78,12 @@ def fit(role: str, value: str) -> Fit:
     try:
         if role == "vlm":
             return _vlm(value)
+        if role == "editor-46" and not value.startswith("civitai:"):
+            pinned = hub.Checkpoint.parse(value)
+            if value == default(role):
+                return Fit(OK, "fits · Ideogram's own")
+            if any("*" in pattern for pattern in pinned.files):
+                return Fit(UNKNOWN, "not checked: a set of shards is read when it loads")
         file = hub.parse_file(value)
         if (verdict := _by_name(role, file.filename)) is not None:
             return verdict
@@ -260,7 +266,7 @@ def _file_roles() -> list[str]:
         for f in (dataclasses.fields(tool.settings) if tool.settings is not None else ())
         if f.metadata.get("role") and not f.metadata.get("multiple")
     }
-    return sorted(roles - {"vlm", "speech"})  # whole repos: their defaults name no file
+    return sorted(roles - {"vlm", "speech", "editor-46"})  # whole repos or shards: their defaults name no one file
 
 
 def _is_lora(header: hub.Header) -> bool:

@@ -32,6 +32,8 @@ const ROLE_NOTES: Record<string, string> = {
   'editor-21-loras': 'stacked on Qwen-Image 2.1 in order; strength 0 turns one off without removing it',
   'editor-21-text-encoder': 'reads the instruction and the photos for Qwen-Image 2.1',
   'editor-21-vae': "takes photos into and out of Qwen-Image 2.1; diffusers' layout, as Qwen ships it",
+  'editor-46': 'the second experimental engine: draws in its place when the engine is set to ideogram-4.6; its fp8 shards are requantized to int8 as it loads',
+  'editor-46-text-encoder': "reads the prompt for Ideogram 4.6: any Comfy int8 Qwen3-VL 8B, since Ideogram's own is the stock one",
   'video-model': 'samples every clip',
   'video-loras': 'stacked on the video model in order; a video model without a turbo fused in needs a turbo LoRA first; strength 0 turns one off without removing it',
   'video-text-encoder': 'reads the caption for the video model',
@@ -62,7 +64,7 @@ const TABS: { key: string; title: string; roles: string[]; tools: [string, strin
   {
     key: 'pictures',
     title: 'Pictures',
-    roles: ['editor', 'editor-21', 'editor-21-loras', 'editor-21-text-encoder', 'editor-21-vae'],
+    roles: ['editor', 'editor-21', 'editor-21-loras', 'editor-21-text-encoder', 'editor-21-vae', 'editor-46', 'editor-46-text-encoder'],
     tools: [['edit_image', 'Editing a photo'], ['compose_keyframe', 'Drawing a keyframe']],
   },
   {

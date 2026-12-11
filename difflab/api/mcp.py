@@ -91,7 +91,10 @@ TOOLS: list[dict[str, Any]] = [
                 **_WORDS,
                 "photos": {**_PHOTOS, "description": "references, in order; the first is edited when start is set"},
                 "start": {"type": "boolean", "description": "edit photos[0] rather than draw a fresh canvas"},
-                "engine": {"type": "string", "enum": ["qwen-image-edit", "qwen-image-2.1", "minimax-h3"]},
+                "engine": {
+                    "type": "string",
+                    "enum": ["qwen-image-edit", "qwen-image-2.1", "ideogram-4.6", "minimax-h3"],
+                },
                 **_FRAMING,
                 "settings": _SETTINGS,
             },

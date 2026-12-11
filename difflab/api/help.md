@@ -23,11 +23,14 @@ In the page:
 1. Open **Take**, pick mode **picture**.
 2. Leave every photo unmarked as start (or drop none). Photos you drop are references, up to 10. Past three they
    share one budget of about 6 MP, so each is read smaller the more there are.
-3. Pick model **Qwen 2.1**, the experimental engine that draws without a start photo (about 30 s).
+3. Pick model **Qwen 2.1** (about 30 s) or **Ideogram 4.6** (about 30 s), the two experimental engines that draw without a
+   start photo. Any other model leaves a fresh canvas to Qwen 2.1. Ideogram refers to photos as "image 1",
+   "image 2" in the order they were dropped.
 4. Under **Words**, choose **IDEA** to have the VLM write the prompt, or **PROMPT** to give it exactly.
 5. Optional: set the aspect ("3:2") in the settings groups on the right. Press the render button.
 
-Over MCP: `make_picture` with `idea` or `prompt`, `engine: "qwen-image-2.1"`, optional `photos` and `aspect`.
+Over MCP: `make_picture` with `idea` or `prompt`, `engine: "qwen-image-2.1"` or `"ideogram-4.6"`, optional `photos`
+and `aspect`.
 Then `run` with `wait_seconds` until it is done; the picture comes back inline.
 
 # Edit a photo
@@ -35,9 +38,12 @@ Change something in a photo while keeping the rest.
 
 In the page:
 1. **Take** → **picture**. Drop the photo and mark it the start; any photos after it are references (a garment, a prop).
-2. Model **Qwen Edit** (the default editor) or **Qwen 2.1**. **MiniMax H3** plays the edit out as a short clip and keeps its last frame, slower (about 2 min) but good at motion and pose changes.
-   How many photos each reads, the start photo included: Qwen Edit 3, Qwen 2.1 10, MiniMax H3 10 (9 references).
-   More are refused before anything renders.
+2. Model **Qwen Edit** (the default editor), **Qwen 2.1** or **Ideogram 4.6**. **MiniMax H3** plays the edit out as a short clip and keeps its last frame, slower (about 2 min) but good at motion and pose changes.
+   How many photos each reads, the start photo included: Qwen Edit 3, Qwen 2.1 10, Ideogram 4.6 10, MiniMax H3 10
+   (9 references). More are refused before anything renders.
+   Ideogram 4.6's **snapback** (on by default) puts back the start photo's pixels the edit left alone; turn it off
+   for a restyle of the whole picture, which it can partly undo. Its model and text encoder are under
+   **Settings** → **Pictures**; the text encoder is an abliterated Qwen3-VL 8B by default.
 3. Under **Words**, IDEA ("make it night, keep her pose") or PROMPT (the edit instruction as written).
 4. Render. Change the seed in the settings to get another attempt at the same words.
 
@@ -249,6 +255,7 @@ Plates and looks are drawn by the engine under **Settings** → **Pictures** →
 in `project.md`'s Source for one project. With `minimax-h3` each is a 3 s clip that opens on the photo and plays the
 change out, its last frame kept: about 2.5 minutes a picture against half a minute, and `opening_h3: free` hands the
 photo over as a reference instead. References drawn from words and keyframes stay on Qwen-Image 2.1.
+With `ideogram-4.6` every plate, look, drawn reference and keyframe is Ideogram's.
 
 Unplaced photos go in `inbox/`; `POST /api/projects/<name>/describe` writes what each shows and who it likely is
 into `inbox/index.md`.

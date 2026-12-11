@@ -89,17 +89,21 @@ class Job:
         if self.mode == "picture":
             if self.start and not self.photos:
                 problems.append(
-                    "no photo to edit: add one, or pick qwen-image-2.1 to draw from the words alone"
-                    if self.edit.engine != "qwen-image-2.1"
+                    "no photo to edit: add one, or pick qwen-image-2.1 or ideogram-4.6 to draw from the words alone"
+                    if self.edit.engine not in ("qwen-image-2.1", "ideogram-4.6")
                     else "no start photo: add one, or draw from the words and references alone"
                 )
             elif not self.start and self.edit.engine == "minimax-h3":
-                problems.append("minimax-h3 plays a clip out from a start photo: mark one, or pick a Qwen engine")
+                problems.append(
+                    "minimax-h3 plays a clip out from a start photo: mark one, or pick a Qwen or Ideogram engine"
+                )
             elif self.start and self.edit.engine == "minimax-h3":
                 problems.append(h3_config.reference_problem(len(self.photos) - 1))
             else:
-                engine = self.edit.engine if self.start else "qwen-image-2.1"
-                most = config.EDIT21_MAX_PICTURES if engine == "qwen-image-2.1" else config.EDIT_MAX_PICTURES
+                engine = self.edit.engine if self.start else self.edit.creating().engine
+                most = {"qwen-image-2.1": config.EDIT21_MAX_PICTURES, "ideogram-4.6": config.EDIT46_MAX_PICTURES}.get(
+                    engine, config.EDIT_MAX_PICTURES
+                )
                 if len(self.photos) > most:
                     problems.append(f"{engine} reads at most {most} pictures, got {len(self.photos)}")
         elif self.mode == "upscale":

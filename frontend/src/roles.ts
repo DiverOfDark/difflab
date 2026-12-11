@@ -5,6 +5,8 @@ export const ROLES: Record<string, string> = {
   'editor-21-loras': 'Qwen-Image 2.1 LoRAs',
   'editor-21-text-encoder': 'Qwen-Image 2.1 text encoder',
   'editor-21-vae': 'Qwen-Image 2.1 VAE',
+  'editor-46': 'Ideogram 4.6',
+  'editor-46-text-encoder': 'Ideogram 4.6 text encoder',
   'video-model': 'Video model',
   'video-loras': 'LoRAs',
   'video-text-encoder': 'Video text encoder',

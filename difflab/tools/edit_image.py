@@ -14,11 +14,12 @@ from typing import Any
 from difflab import prompts
 from difflab.core import models
 from difflab.core.cache import cache as default_cache
-from difflab.core.hub import HubFile, parse_file
+from difflab.core.hub import Checkpoint, HubFile, parse_file
 from difflab.core.imaging import megapixel_size, resize_to
 from difflab.core.keys import key
 from difflab.core.settings import EditSettings
 from difflab.core.types import Frame
+from difflab.models.ideogram46.editor import Editor46
 from difflab.models.qwen_edit import Editor
 from difflab.models.qwen_image21 import Editor21
 
@@ -32,7 +33,10 @@ _PICTURE = re.compile(r"\bPicture (\d+)\b")
 
 def named(instruction: str, settings: EditSettings, pictures: int) -> str:
     """Pictures as `engine` was trained to read them: Edit-2511's "Picture 2" is Qwen-Image 2.1's
-    `<image2>`, the tag its pipeline puts before each image, and a single image goes untagged."""
+    `<image2>`, the tag its pipeline puts before each image, and a single image goes untagged. Ideogram 4.6's
+    prompting guide calls them "image 1", "image 2" in the order they are passed."""
+    if settings.engine == "ideogram-4.6":
+        return _PICTURE.sub(lambda match: f"image {match[1]}", instruction)
     if settings.engine != "qwen-image-2.1":
         return instruction
     if pictures == 1:
@@ -42,6 +46,19 @@ def named(instruction: str, settings: EditSettings, pictures: int) -> str:
 
 def spec(settings: EditSettings) -> models.ModelSpec:
     """One registry entry per model file and LoRA stack, so two never share a slot."""
+    if settings.engine == "ideogram-4.6":
+        weights46 = (
+            parse_file(settings.model_46)
+            if settings.model_46.startswith("civitai:")
+            else Checkpoint.parse(settings.model_46)
+        )
+        encoder = parse_file(settings.text_encoder_46)
+        return models.ModelSpec(
+            name=f"ideogram46:{settings.model_46}:{encoder.filename}",
+            build=lambda: Editor46(weights46, encoder),
+            checkpoints=(weights46.path, encoder.path),
+            unload=lambda editor: editor.unload(),
+        )
     if settings.engine == "qwen-image-2.1":
         weights, text_encoder, vae = (
             parse_file(settings.model_21),
@@ -93,7 +110,7 @@ def edit(
             cfg=settings.sampling[1],
             seed=settings.seed,
             donors=[donor.pil() for donor in donors],
-            **({"turbo": settings.turbo} if settings.engine == "qwen-image-2.1" else {}),
+            **_engine_knobs(settings),
         )
         return Frame.from_pil(edited, origin=f"edited({frame.origin})" if frame.origin else "edited")
 
@@ -110,11 +127,19 @@ def edit(
     return default_cache.frame(made, produce)
 
 
+def _engine_knobs(settings: EditSettings) -> dict[str, Any]:
+    if settings.engine == "qwen-image-2.1":
+        return {"turbo": settings.turbo}
+    if settings.engine == "ideogram-4.6":
+        return {"snapback": settings.snapback}
+    return {}
+
+
 def create(prompt: str, aspect: str, settings: EditSettings, references: Sequence[Frame] = ()) -> Frame:
-    """A picture from words and `references` on a fresh canvas, on Qwen-Image 2.1 whatever the settings' engine: the
-    AIO needs a picture to start from. `aspect` is "W:H"; the size is the settings' megapixels at it, on the /32 grid
-    the pipeline would floor to."""
-    settings = settings.with_(engine="qwen-image-2.1")
+    """A picture from words and `references` on a fresh canvas, on Qwen-Image 2.1 unless Ideogram 4.6 is chosen: the
+    AIO and H3 need a picture to start from. `aspect` is "W:H"; the size is the settings' megapixels at it, on the
+    /32 grid the pipelines would floor to."""
+    settings = settings.creating()
     w, h = (int(part) for part in aspect.split(":"))
     size = tuple(max(32, round(side / 32) * 32) for side in megapixel_size(w, h, settings.megapixels))
 
@@ -127,8 +152,8 @@ def create(prompt: str, aspect: str, settings: EditSettings, references: Sequenc
             steps=steps,
             cfg=cfg,
             seed=settings.seed,
-            turbo=settings.turbo,
             references=[reference.pil() for reference in references],
+            **({"turbo": settings.turbo} if settings.engine == "qwen-image-2.1" else {}),
         )
         return Frame.from_pil(made, origin="created")
 

@@ -116,6 +116,10 @@ const model = computed(() => {
   if (!found) return ''
   // On qwen-image-2.1 the AIO `checkpoint` is still recorded but unused.
   if (found.settings.engine === 'qwen-image-2.1') return String(found.settings.model_21).split(':').pop()!.replace(/\.safetensors$/, '')
+  if (found.settings.engine === 'ideogram-4.6') {
+    const file = String(found.settings.model_46).split(':').pop()!.replace(/\.safetensors$/, '')
+    return file.includes('*') ? String(found.settings.model_46).split('@')[0].split('/').pop()! : file
+  }
   return String(found.settings.checkpoint).split('@')[0].split('/').pop() ?? ''
 })
 

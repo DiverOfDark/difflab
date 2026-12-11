@@ -196,7 +196,8 @@ def _apply_lora(model: nn.Module, file: str, strength: float) -> str:
     return f"{name} {applied}" + (f" ({skipped} unmatched)" if skipped else "")
 
 
-def load_text_encoder(path: str) -> Qwen3VLForConditionalGeneration:
+def load_text_encoder(path: str, folder: Path | None = None) -> Qwen3VLForConditionalGeneration:
+    """A Comfy int8 Qwen3-VL 8B, on the config in `folder` (2.1's own by default)."""
     with ui.step("Loading Qwen3-VL 8B text encoder (int8)") as detail:
         dense, quant = _read(path)
         quant.pop("lm_head")  # the pipeline reads hidden states only
@@ -206,7 +207,7 @@ def load_text_encoder(path: str) -> Qwen3VLForConditionalGeneration:
         quant = {_rename_text(layer): spec for layer, spec in quant.items()}
         with init_empty_weights():
             model = Qwen3VLForConditionalGeneration._from_config(
-                Qwen3VLConfig.from_pretrained(OFFICIAL.path / "text_encoder"), attn_implementation="sdpa"
+                Qwen3VLConfig.from_pretrained(folder or OFFICIAL.path / "text_encoder"), attn_implementation="sdpa"
             )
         model.lm_head = nn.Identity()
         swap_quantized_linears(model, quant)

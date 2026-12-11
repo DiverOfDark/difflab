@@ -34,6 +34,10 @@ export interface Job {
     /** Qwen-Image 2.1's own, so switching engines changes neither. */
     steps_21?: number
     cfg_21?: number
+    /** Ideogram 4.6's own. */
+    steps_46?: number
+    cfg_46?: number
+    snapback?: boolean
     /** minimax-h3's clip, in seconds; the video card's duration is the video mode's. */
     seconds_h3?: number
     opening_h3?: string

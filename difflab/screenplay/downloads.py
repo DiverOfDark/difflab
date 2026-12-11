@@ -23,13 +23,14 @@ from difflab.core import hub
 from difflab.screenplay import settings
 
 # Pins the code makes outside any setting. Only modules already imported are scanned besides these, and
-# qwen_image21 is not imported by the API process.
+# the engines' modules are not imported by the API process.
 BUILT_IN = (
     "difflab.config",
     "difflab.models.minimax_h3.config",
     "difflab.models.ltx25.config",
     "difflab.models.taeltx",
     "difflab.models.qwen_image21",
+    "difflab.models.ideogram46.editor",
 )
 MARKER = ".difflab-fetched"
 _SHA = re.compile(r"^[0-9a-f]{64}$")

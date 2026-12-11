@@ -267,10 +267,11 @@ class EditSettings(Settings):
     megapixels: float = setting(
         2.0, "size", "the picture is resized to this many pixels before editing", unit="MP", low=0.25, high=4
     )
-    engine: Literal["qwen-image-edit", "qwen-image-2.1", "minimax-h3"] = setting(
+    engine: Literal["qwen-image-edit", "qwen-image-2.1", "ideogram-4.6", "minimax-h3"] = setting(
         "qwen-image-edit",
         "engine",
         "qwen-image-2.1 is experimental: its own model, text encoder and LoRAs below; the AIO model is unused. "
+        "ideogram-4.6 is experimental too, on its own model and text encoder, and draws from words alone as 2.1 does. "
         "minimax-h3 renders an edit, a plate or a look as a clip on the video settings and keeps its last frame; "
         "a picture drawn from words alone is Qwen-Image 2.1's then",
     )
@@ -341,14 +342,54 @@ class EditSettings(Settings):
         high=8,
         advanced=True,
     )
+    # The fp8 release's transformer; its scheduler, VAE and tokenizer are `models.ideogram46.editor.OFFICIAL`'s.
+    model_46: str = setting(
+        "ideogram-ai/Ideogram-4.6-dev-fp8@ba43c51b4e8d93cf5f191205be0aa7b4a4dd4e72"
+        ":transformer/diffusion_pytorch_model-*.safetensors",
+        "model",
+        "Ideogram 4.6's transformer, fp8 or bf16, its shards or one file: repo@commit:pattern or civitai:…",
+        role="editor-46",
+    )
+    # Ideogram ships stock Qwen3-VL-8B-Instruct as its encoder (see `models.ideogram46.editor`), so one abliterated from
+    # that model reads the same prompts without its refusal direction.
+    text_encoder_46: str = setting(
+        "NidAll/Qwen3VL-8B-Abliterated-INT8-ConvRot@1e554d2e4b2efec4d256db80b7b6879b8a8d79a3"
+        ":qwen3vl_8b_abliterated_int8_convrot.safetensors",
+        "text encoder",
+        "an int8 ConvRot Qwen3-VL 8B as Comfy packs it, Qwen-Image 2.1's included: repo@commit:path",
+        advanced=True,
+        role="editor-46-text-encoder",
+    )
+    steps_46: int = setting(12, "4.6 steps", "Ideogram's own preset, V4_6_TURBO_12, is 12", low=1, high=60)
+    cfg_46: float = setting(
+        1.0,
+        "4.6 cfg",
+        "Ideogram 4.6 runs without guidance; above 1 a negative pass doubles each step",
+        low=1,
+        high=8,
+        advanced=True,
+    )
+    snapback: bool = setting(
+        True,
+        "snapback",
+        "Ideogram 4.6 puts back the start photo's pixels an edit left alone; it can partly undo a restyle of the"
+        " whole picture, which is when to turn it off",
+    )
 
     @property
     def sampling(self) -> tuple[int, float]:
         """The steps and cfg the chosen engine runs at: each keeps its own, so switching engines changes neither."""
-        return (self.steps_21, self.cfg_21) if self.engine == "qwen-image-2.1" else (self.steps, self.cfg)
+        if self.engine == "qwen-image-2.1":
+            return self.steps_21, self.cfg_21
+        if self.engine == "ideogram-4.6":
+            return self.steps_46, self.cfg_46
+        return self.steps, self.cfg
 
     @property
     def model_stem(self) -> str:
+        if self.engine == "ideogram-4.6":
+            stem = Path(self.model_46.rsplit(":", 1)[-1]).stem
+            return stem if "*" not in stem else self.model_46.split("@", 1)[0].rsplit("/", 1)[-1]
         reference = self.model_21 if self.engine == "qwen-image-2.1" else self.checkpoint
         return Path(reference.rsplit(":", 1)[-1]).stem  # repo@commit:path and civitai:version@sha:file alike
 
@@ -359,15 +400,24 @@ class EditSettings(Settings):
         """The settings a picture with no photo to play out from is drawn on: H3 has none to open on or refer to."""
         return self.with_(engine="qwen-image-2.1") if self.engine == "minimax-h3" else self
 
+    def creating(self) -> Self:
+        """The settings a picture with no photo to start from is drawn on: 2.1's, unless Ideogram 4.6 is chosen."""
+        return self if self.engine in ("qwen-image-2.1", "ideogram-4.6") else self.with_(engine="qwen-image-2.1")
+
     def key_part(self) -> dict[str, Any]:
         # The AIO engine keys as it did before the 2.1 fields existed, so nothing it drew is drawn again.
         part = super().key_part()
+        ideogram = ("model_46", "text_encoder_46", "steps_46", "cfg_46", "snapback")
         mine = ("engine", "model_21", "text_encoder_21", "vae_21", "loras", "turbo", "steps_21", "cfg_21",
-                "seconds_h3", "opening_h3", "megapixels_h3")  # fmt: skip
+                "seconds_h3", "opening_h3", "megapixels_h3", *ideogram)  # fmt: skip
         if self.engine == "qwen-image-edit":
             return {name: value for name, value in part.items() if name not in mine}
         if self.engine == "minimax-h3":
             return {name: part[name] for name in ("engine", "seed", "seconds_h3", "opening_h3", "megapixels_h3")}
+        if self.engine == "ideogram-4.6":
+            return {name: part[name] for name in ("engine", "seed", "megapixels", *ideogram)}
+        for name in ideogram:
+            part.pop(name)
         part.pop("checkpoint")
         part.pop("seconds_h3")
         part.pop("opening_h3")

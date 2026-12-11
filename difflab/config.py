@@ -40,6 +40,14 @@ EDIT21_REFERENCE_MEGAPIXELS = 6.0
 EDIT21_PREFILL_BYTES_PER_TOKEN = 160 * 1024
 # H3's chunk (`minimax_h3.config.MATMUL_CHUNK_TOKENS`); measured bit-identical to the unchunked SwiGLU.
 EDIT21_MLP_CHUNK_TOKENS = 8192
+# Ideogram 4.6's card sets no count, only 20,480 reference tokens (21 MP); ten is 2.1's, chosen for parity.
+EDIT46_MAX_PICTURES = 10
+# The area Ideogram 4.6's references share beside the edited picture, 2.1's. Measured 2026-12-11 at a 2 MP edit, 32 of
+# 34 blocks resident: 1, 3 and 10 pictures denoised in 25, 30 and 43 s and peaked at 15.4, 16.5 and 18.5 GB. At ten,
+# 0.6 MP each, "the cat from image 2" came back as the penguin from image 4.
+EDIT46_REFERENCE_MEGAPIXELS = 6.0
+# 2.1's; with it Ideogram held 32 of 34 blocks and peaked at 18.5 GB at most, ten pictures included (2026-12-11).
+EDIT46_RESERVE_BYTES = 12 * 1024**3
 
 FINISH_FPS = 60  # what RIFE retimes a finished chapter to; H3 draws 24
 FINISH_MEGAPIXELS = 3840 * 2160 / 1e6  # what the ESRGAN enlarges it to
