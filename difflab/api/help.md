@@ -25,7 +25,8 @@ In the page:
    share one budget of about 6 MP, so each is read smaller the more there are.
 3. Pick model **Qwen 2.1** (about 30 s) or **Ideogram 4.6** (about 30 s), the two experimental engines that draw without a
    start photo. Any other model leaves a fresh canvas to Qwen 2.1. Ideogram refers to photos as "image 1",
-   "image 2" in the order they were dropped.
+   "image 2" in the order they were dropped. On Ideogram, IDEA has the VLM write Ideogram's own JSON caption under
+   the instructions of Ideogram's magic prompt; PROMPT is handed over as written, plain words or a JSON caption.
 4. Under **Words**, choose **IDEA** to have the VLM write the prompt, or **PROMPT** to give it exactly.
 5. Optional: set the aspect ("3:2") in the settings groups on the right. Press the render button.
 
@@ -44,6 +45,8 @@ In the page:
    Ideogram 4.6's **snapback** (on by default) puts back the start photo's pixels the edit left alone; turn it off
    for a restyle of the whole picture, which it can partly undo. Its model and text encoder are under
    **Settings** → **Pictures**; the text encoder is an abliterated Qwen3-VL 8B by default.
+   With IDEA it is handed a JSON instruction caption the VLM writes from the photos: what changes, what stays the
+   same, and which photo each part comes from.
 3. Under **Words**, IDEA ("make it night, keep her pose") or PROMPT (the edit instruction as written).
 4. Render. Change the seed in the settings to get another attempt at the same words.
 

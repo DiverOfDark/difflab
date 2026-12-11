@@ -13,6 +13,8 @@ from difflab import prompts as edit_prompts
 from difflab.core.settings import VlmSettings
 from difflab.core.types import Frame
 from difflab.models.exl3vl import ANY_JSON
+from difflab.models.ideogram46 import captions as ideogram
+from difflab.models.ideogram46 import prompts as ideogram_prompts
 from difflab.models.ltx25 import config as ltx_config
 from difflab.models.ltx25 import prompts as ltx_prompts
 from difflab.models.minimax_h3 import caption
@@ -136,6 +138,8 @@ def write_edit_instruction(
 ) -> str:
     """A rough idea, the frame and its references -> one finished instruction, in the words `engine` was trained on."""
     settings = settings or VlmSettings()
+    if engine == "ideogram-4.6":
+        return _ideogram_instruction([frame, *references], idea, settings)[0]
     if engine != "qwen-image-2.1":
         system = edit_prompts.VLM_SYSTEM_PROMPT
     else:
@@ -153,12 +157,48 @@ def write_edit_instruction(
     return written
 
 
+def _ideogram_instruction(pictures: Sequence[Frame], idea: str, settings: VlmSettings) -> tuple[str, str]:
+    """Ideogram 4.6's instruction caption for `idea` over `pictures`, and the canvas the VLM chose for it."""
+    raw = _vlm(settings).ask(
+        [picture.pil() for picture in pictures],
+        ideogram.instruction_request(idea, [(picture.width, picture.height) for picture in pictures]),
+        system=ideogram_prompts.IMAGE_TO_IMAGE,
+        title="Ideogram instruction",
+        as_json=True,
+        schema=ideogram.instruction_schema(len(pictures)),
+        effort=config.VLM_WRITING_EFFORT,
+        **settings.generation(),
+    )
+    return ideogram.instruction(raw)
+
+
 def write_image_prompt(
-    idea: str, settings: VlmSettings | None = None, references: Sequence[Frame] = ()
+    idea: str,
+    settings: VlmSettings | None = None,
+    references: Sequence[Frame] = (),
+    engine: str = "qwen-image-2.1",
+    aspect: str = "",
 ) -> tuple[str, str]:
-    """A rough idea and any references -> the description Qwen-Image 2.1 draws from, and the aspect ratio it was
-    written for."""
+    """A rough idea and any references -> the description `engine` draws from, and the aspect ratio it was written
+    for. Ideogram 4.6's is its JSON caption: with references, the instruction caption its magic prompt writes for
+    them, since that is the caption its references are read under."""
     settings = settings or VlmSettings()
+    if engine == "ideogram-4.6":
+        if references:
+            caption, canvas = _ideogram_instruction(references, idea, settings)
+            return caption, aspect or canvas
+        raw = _vlm(settings).ask(
+            None,
+            ideogram.description_request(idea, aspect),
+            system=ideogram_prompts.TEXT_TO_IMAGE,
+            title="Ideogram caption",
+            as_json=True,
+            schema=ideogram.DESCRIPTION,
+            effort=config.VLM_WRITING_EFFORT,
+            **settings.generation(),
+        )
+        caption, chosen = ideogram.description(raw)
+        return caption, aspect or chosen
     raw = _vlm(settings).ask(
         [reference.pil() for reference in references] or None,
         idea,

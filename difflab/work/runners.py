@@ -110,7 +110,13 @@ def run_write_instruction(inputs: dict[str, Any], settings: dict[str, Any]) -> d
 
 
 def run_write_image_prompt(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    text, aspect = write_prompt.write_image_prompt(str(inputs["idea"]), VlmSettings(**settings), _references(inputs))
+    text, aspect = write_prompt.write_image_prompt(
+        str(inputs["idea"]),
+        VlmSettings(**settings),
+        _references(inputs),
+        str(inputs.get("engine", "qwen-image-2.1")),
+        str(inputs.get("aspect", "")),
+    )
     return {"text": text, "aspect": aspect}
 
 

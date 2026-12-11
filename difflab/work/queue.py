@@ -109,8 +109,13 @@ def _picture(job: Job) -> list[JobSpec]:
     given: dict[str, Any] = {"references": references} if references else {}
     if photo is None:
         if job.idea:
+            # Named only for Ideogram, whose caption is written to its own schema: a 2.1 job's row stays as it was.
+            drawn = job.edit.creating().engine
+            told = {"engine": drawn, "aspect": job.aspect} if drawn == "ideogram-4.6" else {}
             jobs.append(
-                JobSpec("write_image_prompt", {"idea": job.idea, **given}, "write the description", job.vlm.data())
+                JobSpec(
+                    "write_image_prompt", {"idea": job.idea, **given, **told}, "write the description", job.vlm.data()
+                )
             )
             prompt_: Any = output_of(0, "text")
             aspect: Any = job.aspect or output_of(0, "aspect")

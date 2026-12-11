@@ -125,6 +125,7 @@ extend-immutable-calls = ["difflab.core.settings.setting", "setting"]
 "difflab/prompts.py" = ["E501"]
 "difflab/models/minimax_h3/prompts.py" = ["E501"]
 "difflab/models/ltx25/prompts.py" = ["E501"]
+"difflab/models/ideogram46/prompts.py" = ["E501"]
 # Vendored from diffusers, kept close to upstream so a later diff against it stays readable.
 "difflab/models/ideogram46/transformer.py" = ["E501", "N812", "RUF012", "RUF059"]
 "difflab/screenplay/words.py" = ["E501"]
