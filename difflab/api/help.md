@@ -27,6 +27,7 @@ In the page:
    start photo. Any other model leaves a fresh canvas to Qwen 2.1. Ideogram refers to photos as "image 1",
    "image 2" in the order they were dropped. On Ideogram, IDEA has the VLM write Ideogram's own JSON caption under
    the instructions of Ideogram's magic prompt; PROMPT is handed over as written, plain words or a JSON caption.
+   Ideogram's very first picture takes about 3 minutes longer while its weights are converted to int8, once.
 4. Under **Words**, choose **IDEA** to have the VLM write the prompt, or **PROMPT** to give it exactly.
 5. Optional: set the aspect ("3:2") in the settings groups on the right. Press the render button.
 
@@ -447,7 +448,9 @@ In the page: **Settings**, then **Disk**. Each row is one kind of file with its 
 **Production shots**, **Step cache**, **VLM prompt cache**, **Logs and profiles**, **Database and run records**
 and **Other**. **clear**, then **free … ?** to confirm, empties the step cache (renders nothing shown points at),
 the VLM prompt cache, or the old logs. A clear waits for the job in flight and says **after this job** until then.
-Models are deleted one by one under **Downloads**; results in the **Gallery**.
+Models are deleted one by one under **Downloads**; results in the **Gallery**. **Other** includes
+`output/converted`, Ideogram 4.6's weights converted to int8 on its first use (about 9 GB): deleting it is safe, and
+the next Ideogram picture converts them again, about 3 minutes.
 
 Over MCP: none; clearing is done in the page.
 

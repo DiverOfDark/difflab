@@ -5,8 +5,9 @@ changed H3's scheduler and VAE, and its pipeline wants transformers 5.18. Its te
 the decoder layers, which is the pre-norm output the model was trained on, on any transformers version.
 
 The checkpoint stores every linear as fp8 with a per-row scale; Ampere has no fp8 GEMM, so the blocks are rotated
-and requantized at load as LTX's fp8 files are, 167 s on the CPU on a cold first load (2026-12-11). On the 3090 a
-2 MP picture from words then denoises its 12 steps in 18.5 s, an edit of one in 25 s.
+and requantized as LTX's fp8 files are, 158-163 s on the CPU (2026-12-11), once: the int8 result is kept in
+`CONVERTED_DIR` and read back like any Comfy int8 file. On the 3090 a 2 MP picture from words denoises its 12 steps
+in 18.5 s, an edit of one in 25 s.
 
 Its text encoder is stock Qwen3-VL-8B-Instruct: against Comfy's int8 repack every norm is bit-identical and every
 matrix differs by 2.8%, fp8's own rounding (2026-12-10), so any Comfy int8 Qwen3-VL 8B stands in for it and its
@@ -15,6 +16,7 @@ latents.
 """
 
 import gc
+import hashlib
 import math
 from collections.abc import Sequence
 from contextlib import ExitStack
@@ -28,7 +30,8 @@ from diffusers import AutoencoderKLFlux2, FlowMatchEulerDiscreteScheduler
 from diffusers.image_processor import VaeImageProcessor
 from diffusers.utils.torch_utils import randn_tensor
 from PIL import Image
-from safetensors import safe_open
+from safetensors import SafetensorError, safe_open
+from safetensors.torch import load_file, save_file
 from torch import nn
 from transformers import PreTrainedTokenizerBase, Qwen2Tokenizer, Qwen3VLModel
 
@@ -69,6 +72,9 @@ LOGSNR = (-15.0, 18.0)
 # inputs are below ConvRot's group. They stay bf16, 0.1 GB of the 9.3.
 _INT8_OUTSIDE_BLOCKS = ("llm_cond_proj", "ref_latent_proj")
 _RENAMES = ((".attention.o", ".attention.to_out.0"),)
+# Part of the converted file's name: change it with anything `_convert` decides (which layers go int8, their
+# names, the rotation), or a stale file loads in place of the new conversion.
+_CONVERSION = f"convrot-{GROUP}-v1"
 
 
 class _UnmaskedAttnProcessor(Ideogram46AttnProcessor):
@@ -103,7 +109,41 @@ def _rename(layer: str) -> str:
 
 
 def load_transformer(files: Sequence[Path], folder: Path) -> Ideogram46Transformer2DModel:
-    with ui.step("Loading Ideogram 4.6 transformer (fp8 -> int8)") as detail, ExitStack() as stack:
+    saved = _converted(files)
+    label = (
+        "Loading Ideogram 4.6 transformer (int8)" if saved.exists() else "Converting Ideogram 4.6 transformer to int8"
+    )
+    with ui.step(label) as detail:
+        if saved.exists():
+            dense, quant = _split(load_file(saved))
+        else:
+            dense, quant = _convert(files)
+            _keep(saved, dense, quant)
+        for layer, spec in quant.items():
+            spec.bias = dense.pop(f"{layer}.bias", None)
+        with init_empty_weights():
+            model = Ideogram46Transformer2DModel.from_config(Ideogram46Transformer2DModel.load_config(folder))
+        swap_quantized_linears(model, quant)
+        missing, unexpected = model.load_state_dict(dense, strict=False, assign=True)
+        if missing or unexpected:
+            raise RuntimeError(f"transformer: missing={sorted(missing)[:8]} unexpected={sorted(unexpected)[:8]}")
+        for block in model.layers:
+            block.attention.set_processor(_UnmaskedAttnProcessor())
+        detail(f"{len(quant)} int8 layers")
+    frozen: Ideogram46Transformer2DModel = model.requires_grad_(False).eval()
+    return frozen
+
+
+def _converted(files: Sequence[Path]) -> Path:
+    """Where `files` are kept as int8: named for the hub blobs they resolve to (each named for its sha256), or a
+    local file's path, size and mtime."""
+    identity = [f"{path.resolve()}:{path.stat().st_size}:{path.stat().st_mtime_ns}" for path in files]
+    digest = hashlib.sha256("\n".join([_CONVERSION, *sorted(identity)]).encode()).hexdigest()[:16]
+    return config.CONVERTED_DIR / f"ideogram46-{digest}.safetensors"
+
+
+def _convert(files: Sequence[Path]) -> tuple[dict[str, torch.Tensor], dict[str, QuantSpec]]:
+    with ExitStack() as stack:
         handles = [stack.enter_context(safe_open(str(file), framework="pt", device="cpu")) for file in files]
         where = {key: handle for handle in handles for key in handle.keys()}  # noqa: SIM118 - not a mapping
         scaled = {key.removesuffix(".weight_scale") for key in where if key.endswith(".weight_scale")}
@@ -126,19 +166,27 @@ def load_transformer(files: Sequence[Path], folder: Path) -> Ideogram46Transform
                     quant[f"{block}.{name}"] = QuantSpec(*quantize(part), {})
             else:
                 quant[_rename(layer)] = QuantSpec(*quantize(tensor), {})
-        for layer, spec in quant.items():
-            spec.bias = dense.pop(f"{layer}.bias", None)
-        with init_empty_weights():
-            model = Ideogram46Transformer2DModel.from_config(Ideogram46Transformer2DModel.load_config(folder))
-        swap_quantized_linears(model, quant)
-        missing, unexpected = model.load_state_dict(dense, strict=False, assign=True)
-        if missing or unexpected:
-            raise RuntimeError(f"transformer: missing={sorted(missing)[:8]} unexpected={sorted(unexpected)[:8]}")
-        for block in model.layers:
-            block.attention.set_processor(_UnmaskedAttnProcessor())
-        detail(f"{len(quant)} int8 layers")
-    frozen: Ideogram46Transformer2DModel = model.requires_grad_(False).eval()
-    return frozen
+    return dense, quant
+
+
+def _keep(path: Path, dense: dict[str, torch.Tensor], quant: dict[str, QuantSpec]) -> None:
+    """A failed write costs the next load another conversion, never this one its picture."""
+    tensors = dict(dense)
+    for layer, spec in quant.items():
+        tensors[f"{layer}.weight"], tensors[f"{layer}.weight_scale"] = spec.weight, spec.scale
+    try:  # safetensors writes a temporary file beside `path` and renames it, so a half-written file never loads
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_file(tensors, str(path))
+    except (OSError, SafetensorError) as error:  # its writer's I/O errors are the latter
+        ui.note(f"the int8 transformer was not kept, so the next load converts it again: {error}")
+
+
+def _split(tensors: dict[str, torch.Tensor]) -> tuple[dict[str, torch.Tensor], dict[str, QuantSpec]]:
+    layers = [key.removesuffix(".weight_scale") for key in tensors if key.endswith(".weight_scale")]
+    quant = {
+        layer: QuantSpec(tensors.pop(f"{layer}.weight"), tensors.pop(f"{layer}.weight_scale"), {}) for layer in layers
+    }
+    return tensors, quant
 
 
 def load_language_model(path: str, folder: Path) -> Qwen3VLModel:

@@ -95,6 +95,9 @@ VLM_EMBEDDING_CACHE_BYTES = 512 * 1024**2
 VLM_DISK_CACHE_DIR = OUTPUT_DIR / "kvcache"
 # Each `+abliterate` model's refusal directions, found on its first load: 0.7 MB for a 40-layer model.
 VLM_ABLITERATION_DIR = OUTPUT_DIR / "abliteration"
+# fp8 checkpoints requantized to int8 once instead of on every load: 9.3 GB for Ideogram 4.6, whose conversion
+# takes 158-163 s on the CPU (2026-12-11).
+CONVERTED_DIR = OUTPUT_DIR / "converted"
 VLM_DISK_CACHE_BYTES = 40 * 1024**3
 
 # What a chat hands the VLM of its attachments. A photo at 1 MP is ~1k vision tokens; a video is a frame
