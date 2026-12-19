@@ -27,6 +27,8 @@ import torch
 from torch import nn
 from torch.utils.hooks import RemovableHandle
 
+from difflab import config
+
 _ATTRIBUTE = "_difflab_streamer"
 _ALIGNMENT = 256
 
@@ -340,5 +342,7 @@ def _unpin(flat: torch.Tensor) -> None:
 
 
 def room(device: torch.device) -> int:
-    free, _ = torch.cuda.mem_get_info(device)
-    return free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+    free, total = torch.cuda.mem_get_info(device)
+    allocated = torch.cuda.memory_allocated(device)
+    limit = total - config.DISPLAY_RESERVE_BYTES
+    return min(free + torch.cuda.memory_reserved(device) - allocated, limit - allocated)

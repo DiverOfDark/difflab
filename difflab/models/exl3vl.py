@@ -489,7 +489,7 @@ def _experts_off_card(path: Path) -> tuple[int, int]:
             if name != "__metadata__":
                 size = entry["data_offsets"][1] - entry["data_offsets"][0]
                 experts, others = (experts + size, others) if _EXPERT.match(name) else (experts, others + size)
-    room = torch.cuda.mem_get_info()[1] - others - config.VLM_MOE_RESERVE_BYTES
+    room = torch.cuda.mem_get_info()[1] - config.DISPLAY_RESERVE_BYTES - others - config.VLM_MOE_RESERVE_BYTES
     if not count or experts <= room:
         return 0, 0
     off_card = count - max(0, int(room * count / experts) // 16 * 16)

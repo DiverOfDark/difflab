@@ -150,6 +150,10 @@ HOST_RESERVE_BYTES = int(float(os.environ.get("DIFFLAB_HOST_RESERVE_GB", "8")) *
 # 7% a minute later as the desktop swapped. The zram swap was already 93% full, so its pages went to NVMe.
 HOST_LOAD_RESERVE_BYTES = int(float(os.environ.get("DIFFLAB_HOST_LOAD_RESERVE_GB", "5")) * 1024**3)
 VLM_MOE_HOST_OVERHEAD_BYTES = int(3.5 * 1024**3)
+# Kept off-limits to torch on the card: with the monitors wired to it, KWin's scanout buffers live there even
+# when it composites on another GPU. At 24,009 of 24,576 MiB taken (2026-12-16) every buffer allocation failed
+# and the desktop froze until this process let go.
+DISPLAY_RESERVE_BYTES = int(float(os.environ.get("DIFFLAB_DISPLAY_RESERVE_GB", "2")) * 1024**3)
 HOST_WATCH_SECONDS = 1.0
 HOST_SWAP_PAGES = 4096  # swapped out within one watch, 16 MB
 HOST_CALM_SECONDS = 600.0

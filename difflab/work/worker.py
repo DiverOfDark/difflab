@@ -47,6 +47,7 @@ class Worker(threading.Thread):
         self.released = False
 
     def run(self) -> None:
+        _cap_card()
         _settle_orphans()
         threading.Thread(target=self._watch, name="difflab-worker-watch", daemon=True).start()
         while not self.stopping.is_set():
@@ -293,6 +294,14 @@ def _apply_waiting(connection: sqlite3.Connection, run: store.Run) -> None:
             _cancel_rest(connection, run.id, "cancelled")
             if not any(one.state == store.RUNNING for one in store.jobs_of(connection, run.id)):
                 store.end_run(connection, run.id, ok=False, error="cancelled")
+
+
+def _cap_card() -> None:
+    import torch
+
+    if torch.cuda.is_available():
+        total = torch.cuda.mem_get_info()[1]
+        torch.cuda.set_per_process_memory_fraction(max(0.0, total - config.DISPLAY_RESERVE_BYTES) / total)
 
 
 def _settle_orphans() -> None:

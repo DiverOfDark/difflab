@@ -518,6 +518,8 @@ Chat with the VLM (talk to the model), or reach difflab from another program.
   The copy is dropped as soon as anything else needs the memory, and none is kept for 10 minutes after.
 - After 10 minutes with no job, every model leaves the card and memory (`DIFFLAB_IDLE_RELEASE_MINUTES`), so the
   first reply or job after a pause loads its model again, about 8 s for the VLM.
+- 2 GB of the card is never used, so a desktop drawn on it keeps room for its own buffers
+  (`DIFFLAB_DISPLAY_RESERVE_GB`; 0 on a card with no monitor attached).
 - **OpenAI-compatible API** at `/v1/chat/completions` and `/v1/models`: streaming, tool calls and reasoning
   content. The API key is the server's token, when it has one.
 - **MCP** at `/mcp`: these tools. Same token, as a bearer header.
