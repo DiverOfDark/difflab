@@ -67,18 +67,20 @@ class Worker(threading.Thread):
                 cleanup.clear_asked()
             except (OSError, sqlite3.Error) as problem:
                 print(f"difflab: clearing stopped ({problem})", flush=True)
+            # Before a claim, not only at an idle queue: a queue busy for four days (2026-12-16 to 20) never
+            # swept, and 309 runs past their age stayed. A sweep takes 0.1 s.
+            if time.time() - self.swept > config.CLEANUP_EVERY_HOURS * 3600:
+                self.swept = time.time()
+                try:
+                    print(cleanup.sweep().line(), flush=True)
+                except (OSError, sqlite3.Error) as problem:
+                    print(f"difflab: cleanup stopped ({problem})", flush=True)
             if self.step():
                 self.worked, self.released = time.time(), False
             else:
                 if not self.released and time.time() - self.worked > config.IDLE_RELEASE_MINUTES * 60:
                     self.released = True
                     _release_idle()
-                if time.time() - self.swept > config.CLEANUP_EVERY_HOURS * 3600:
-                    self.swept = time.time()
-                    try:
-                        print(cleanup.sweep().line(), flush=True)
-                    except (OSError, sqlite3.Error) as problem:
-                        print(f"difflab: cleanup stopped ({problem})", flush=True)
                 time.sleep(POLL)
 
     def step(self) -> bool:
