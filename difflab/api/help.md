@@ -452,6 +452,11 @@ Models are deleted one by one under **Downloads**; results in the **Gallery**. *
 `output/converted`, Ideogram 4.6's weights converted to int8 on its first use (about 9 GB): deleting it is safe, and
 the next Ideogram picture converts them again, about 3 minutes.
 
+Every 6 hours, before the next job, difflab deletes on its own: quick runs (a page or MCP render outside a
+film) 3 days after they were made, step-cache files unused for 7 days or past 15 GB, films idle for 7 days beyond
+the newest 15 and not marked keep, and all but the 5 newest database backups. Finished pictures and videos stay
+in the **Gallery** forever; a film's runs go only with the film.
+
 Over MCP: none; clearing is done in the page.
 
 # Have the chat make pictures, clips and changes
