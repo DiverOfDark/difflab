@@ -581,6 +581,14 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE chats ADD COLUMN think_tokens INTEGER NOT NULL DEFAULT 4096",
         "ALTER TABLE chats ADD COLUMN keep_thinking INTEGER NOT NULL DEFAULT 1",
     ),
+    # Projects are gone, and a project's chat with them: its replies named files in a folder no longer read.
+    (
+        "DELETE FROM chats WHERE project IS NOT NULL",
+        "DROP INDEX runs_by_project",
+        "ALTER TABLE runs DROP COLUMN project",
+        "ALTER TABLE jobs DROP COLUMN for_path",
+        "ALTER TABLE chats DROP COLUMN project",
+    ),
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)

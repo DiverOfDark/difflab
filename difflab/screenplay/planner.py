@@ -596,7 +596,7 @@ def plan_production(
             problems.append(f"a plan needs a length of at least {knobs.DIRECTOR_CLIP_MIN:g} seconds to fill")
         if problems:
             raise ValueError(problems[0])
-        book = books.RowsBook(production_id)
+        book = books.Book(production_id)
         return [
             _plan_chapter(
                 connection, book, production, chapters, chapter, asked_by, totals[chapter.position], fresh, shots

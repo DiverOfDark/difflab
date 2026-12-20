@@ -2,7 +2,6 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import Chat from './screens/Chat.vue'
 import Gallery from './screens/Gallery.vue'
 import Production from './screens/Production.vue'
-import Projects from './screens/Projects.vue'
 import Quick from './screens/Quick.vue'
 import RunView from './screens/RunView.vue'
 import Runs from './screens/Runs.vue'
@@ -16,8 +15,6 @@ export const router = createRouter({
     { path: '/', redirect: '/quick' },
     { path: '/productions', component: Production },
     { path: '/productions/:id', component: Production, props: (route) => ({ id: Number(route.params.id) }) },
-    { path: '/projects', component: Projects },
-    { path: '/projects/:slug/:path(.*)*', component: Projects },
     { path: '/quick', component: Quick },
     { path: '/chat', component: Chat },
     { path: '/chat/:id', component: Chat, props: (route) => ({ id: Number(route.params.id) }) },
@@ -31,7 +28,6 @@ export const router = createRouter({
 
 const TITLES: Record<string, string> = {
   '/productions': 'Productions',
-  '/projects': 'Projects',
   '/quick': 'Quick',
   '/gallery': 'Gallery',
   '/runs': 'Runs',
@@ -42,6 +38,6 @@ const TITLES: Record<string, string> = {
 router.afterEach((to) => {
   const name =
     TITLES[to.path] ??
-    (to.path.startsWith('/runs/') ? String(to.params.id) : to.path.startsWith('/chat') ? 'Chat' : to.path.startsWith('/projects') ? 'Projects' : 'Production')
+    (to.path.startsWith('/runs/') ? String(to.params.id) : to.path.startsWith('/chat') ? 'Chat' : 'Production')
   document.title = `${name} — DiffLab`
 })

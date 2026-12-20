@@ -113,7 +113,7 @@ async function next() {
     <section v-else-if="kind === 'runpod' && step === 2" class="stack">
       <div>
         <h2>Where your work is kept</h2>
-        <p class="muted">Projects and finished videos live on a RunPod <strong>global volume</strong> named difflab, which the app creates the first time. Any GPU in any region can use it, so a start does not wait for one datacenter to have a free card.</p>
+        <p class="muted">Productions and finished videos live on a RunPod <strong>global volume</strong> named difflab, which the app creates the first time. Any GPU in any region can use it, so a start does not wait for one datacenter to have a free card.</p>
       </div>
       <ul class="how">
         <li>It grows as you use it, and you pay RunPod for what it holds and for reads and writes. The first GPU also keeps a copy of the models there (about 96 GB); every later one copies it onto its own disk rather than downloading from Hugging Face.</li>

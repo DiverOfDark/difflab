@@ -1,5 +1,4 @@
-"""One film's rows as the pure halves of the compiler, the looks and the planner read them: fetched from
-SQLite for a production, or built from a folder for a project."""
+"""One production's rows as the pure halves of the compiler, the looks and the planner read them."""
 
 from __future__ import annotations
 

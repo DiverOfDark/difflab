@@ -27,7 +27,6 @@ class Chat:
     summary: str
     summary_through: int
     compact_next: bool
-    project: str | None = None  # the project folder whose agent this is
     effort: str = "low"
     think_tokens: int = 4096
     keep_thinking: bool = True
@@ -43,7 +42,6 @@ class Chat:
             row["summary"],
             row["summary_through"],
             bool(row["compact_next"]),
-            row["project"] if "project" in row.keys() else None,  # noqa: SIM118 - a Row is not a dict
             row["effort"],
             row["think_tokens"],
             bool(row["keep_thinking"]),
@@ -109,11 +107,10 @@ class Queued:
         return {"id": self.id, "text": self.text, "media": self.media, "created": self.created_at}
 
 
-def add_chat(connection: sqlite3.Connection, title: str = "", system: str = "", project: str | None = None) -> Chat:
+def add_chat(connection: sqlite3.Connection, title: str = "", system: str = "") -> Chat:
     now = time.time()
     cursor = connection.execute(
-        "INSERT INTO chats (title, system, created_at, updated_at, project) VALUES (?, ?, ?, ?, ?)",
-        (title, system, now, now, project),
+        "INSERT INTO chats (title, system, created_at, updated_at) VALUES (?, ?, ?, ?)", (title, system, now, now)
     )
     made = chat(connection, int(cursor.lastrowid or 0))
     assert made is not None
@@ -125,12 +122,8 @@ def chat(connection: sqlite3.Connection, chat_id: int) -> Chat | None:
     return None if row is None else Chat.of(row)
 
 
-def chats(connection: sqlite3.Connection, project: str | None = None) -> list[Chat]:
-    """The general chats, or one project's."""
-    rows = connection.execute(
-        "SELECT * FROM chats WHERE (? IS NULL AND project IS NULL) OR project = ? ORDER BY updated_at DESC",
-        (project, project),
-    )
+def chats(connection: sqlite3.Connection) -> list[Chat]:
+    rows = connection.execute("SELECT * FROM chats ORDER BY updated_at DESC")
     return [Chat.of(row) for row in rows]
 
 

@@ -16,7 +16,7 @@ export interface Step {
   index: number
   label: string
   mode: string
-  /** The job row this was played from; `null` for a run handed one job rather than a project's list. */
+  /** The job row this was played from; `null` for a run handed one job rather than a list. */
   jobId: number | null
   state: StepState
   seconds: number
@@ -62,7 +62,7 @@ export interface RunState {
   id: string
   title: string
   status: Status
-  /** One per job of the project's list, dense: `position` leaves a gap where a job was deleted. */
+  /** One per job of the list, dense: `position` leaves a gap where a job was deleted. */
   steps: Step[]
   /** Which of them is in flight, -1 between two of them and after the last. */
   step: number

@@ -898,7 +898,7 @@ export type DownloadFile = { name: string; size: number; uses: DownloadUse[] }
 export type Download = { id: string; source: 'huggingface' | 'civitai' | 'url'; name: string; revision: string; size: number; files: DownloadFile[] }
 export const listDownloads = () => json<Download[]>('/api/downloads')
 export const deleteDownload = (id: string, files: string[] = []) => json<Download[]>('/api/downloads', send('DELETE', { id, files }))
-export type DiskRow = { id: 'models' | 'results' | 'projects' | 'made' | 'steps' | 'vlm' | 'logs' | 'records' | 'other'; bytes: number; free: number; names?: string[] }
+export type DiskRow = { id: 'models' | 'results' | 'made' | 'steps' | 'vlm' | 'logs' | 'records' | 'other'; bytes: number; free: number; names?: string[] }
 export type Disk = { rows: DiskRow[]; pending: string[]; vlm_budget: number; blob_budget: number }
 export const readDisk = () => json<Disk>('/api/disk')
 export const clearDisk = (what: string) => json<Disk>('/api/disk/clear', send('POST', { what }))
@@ -915,8 +915,6 @@ export interface ChatSummary {
   title: string
   created: number
   updated: number
-  /** The project whose agent the chat is; null for a general chat. */
-  project: string | null
 }
 
 export interface ToolCall {
@@ -975,15 +973,10 @@ export interface Chat extends ChatSummary {
   /** Messages a read with `after` left out. */
   before: number
   queued: QueuedMessage[]
-  /** A project's chat: per reply id, the files that reply changed. */
-  steps: Record<string, { step: string; files: string[] }>
 }
 
 const chatUrl = (id: number, rest = '') => `/api/chats/${id}${rest}`
-export const listChats = (project = '') => json<ChatSummary[]>(`/api/chats${project ? `?project=${encodeURIComponent(project)}` : ''}`)
-export const startProjectChat = (project: string) => json<Chat>('/api/chats', post({ project }))
-export const chatUndoReply = (id: number, message: number) =>
-  json<Chat & { restored: string[] }>(chatUrl(id, `/messages/${message}/undo`), { method: 'POST' })
+export const listChats = () => json<ChatSummary[]>('/api/chats')
 export const startChat = () => json<Chat>('/api/chats', { method: 'POST' })
 export const readChat = (id: number, after = 0) => json<Chat>(chatUrl(id, after ? `?after=${after}` : ''))
 export const patchChat = (
@@ -995,216 +988,11 @@ export const chatAllow = (id: number, message: number, allowed: boolean) =>
   json<Chat>(chatUrl(id, `/allow/${message}`), post({ allowed }))
 export const deleteChat = (id: number) => json<unknown>(chatUrl(id), { method: 'DELETE' })
 /** With `queue`, a chat still working keeps the message until it is done. */
-export const sayInChat = (id: number, text: string, media: string[], queue = false, open = '', selection = '') =>
-  json<Chat>(chatUrl(id, '/messages'), post({ text, media, queue, open, selection }))
+export const sayInChat = (id: number, text: string, media: string[], queue = false) =>
+  json<Chat>(chatUrl(id, '/messages'), post({ text, media, queue }))
 export const chatUnqueue = (id: number, queued: number) => json<Chat>(chatUrl(id, `/queued/${queued}`), { method: 'DELETE' })
 export const chatSendQueued = (id: number) => json<Chat>(chatUrl(id, '/queued/send'), { method: 'POST' })
 export const chatAgain = (id: number) => json<Chat>(chatUrl(id, '/again'), { method: 'POST' })
 export const chatRewind = (id: number, message: number) => json<Chat>(chatUrl(id, `/rewind/${message}`), { method: 'POST' })
 export const chatStop = (id: number) => json<Chat>(chatUrl(id, '/stop'), { method: 'POST' })
 
-// --- projects: a folder under output/projects/ ---------------------------------------------------
-export interface ProjectSummary {
-  slug: string
-  title: string
-  engine?: string
-  chapters?: number
-  shots?: number
-  members?: number
-  updated?: number
-  /** Runs of the project queued or under way. */
-  live?: number
-  error?: string
-}
-
-export interface ProjectNode {
-  path: string
-  type: string
-  size: number
-  mtime: number
-  problems: number
-  /** A made thing's: missing, queued, running, made, flagged, approved, stale, failed, given; '' for the rest. */
-  state: string
-}
-
-export interface ProjectTarget {
-  path: string
-  kind: string
-  state: string
-  chapter: string
-  shot: string
-  member: string
-  blocked: string
-}
-
-export interface ProjectProblem {
-  severity: 'error' | 'warning'
-  code: string
-  message: string
-  path: string
-  line: number
-}
-
-export interface ProjectFile {
-  path: string
-  type: string
-  text: string
-  sha: string
-  problems: ProjectProblem[]
-  /** Written by the engine: shown, never saved. */
-  made: boolean
-  /** A typed file as its form's data; null for a file with no form. */
-  data: Record<string, any> | null
-}
-
-export interface ProjectModel {
-  slug: string
-  title: string
-  members: {
-    id: string
-    folder: string
-    kind: string
-    noun: string
-    path: string
-    pictures: { path: string; role: string; plate: string | null }[]
-    looks: { stem: string; name: string; path: string; picture: string | null }[]
-  }[]
-  chapters: { stem: string; title: string; path: string; shots: { stem: string; path: string; seconds: number; cast: string[] }[] }[]
-}
-export const projectModel = (slug: string) => json<ProjectModel>(`/api/projects/${encodeURIComponent(slug)}/model`)
-export const saveProjectData = (slug: string, path: string, data: Record<string, any>, base: string) =>
-  json<{ sha: string; problems: ProjectProblem[]; stale: ProjectTarget[] }>(
-    `/api/projects/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(path)}`,
-    send('PUT', { data, base }),
-  )
-export const settleConflict = (slug: string, member: string, says: string, keep: 'picture' | 'story' | 'leave') =>
-  json<{ changed: string[] }>(`/api/projects/${encodeURIComponent(slug)}/settle`, post({ member, says, keep }))
-export const memberConflicts = (slug: string, member: string) =>
-  json<{ notes?: string[]; texts?: { novel_says: string; reference_shows: string; lines: string[][]; novel_trait: Record<string, string> }[] }>(
-    `/api/projects/${encodeURIComponent(slug)}/conflicts?member=${encodeURIComponent(member)}`,
-  )
-export const moveProjectFile = (slug: string, from: string, to: string) =>
-  json<unknown>(`/api/projects/${encodeURIComponent(slug)}/move`, post({ from, to }))
-
-export interface ProjectStatus {
-  slug: string
-  title: string
-  engine: string
-  chapters: { stem: string; title: string; shots: number; seconds: number }[]
-  members: number
-  shots: number
-  compiled: number
-  errors: number
-  warnings: number
-  problems: ProjectProblem[]
-  runs: { id: string; title: string; state: string; done: number; total: number; now: string }[]
-  made: {
-    targets: Record<string, ProjectTarget>
-    counts: Record<string, number>
-    left: ProjectTarget[]
-    flagged: string[]
-    render_minutes: number
-    run: boolean
-  }
-}
-
-export interface MadeAnswer {
-  runs: string[]
-  jobs: number
-  minutes: number
-  queued: string[]
-  waiting: string[]
-}
-
-const projectUrl = (slug: string, rest = '') => `/api/projects/${encodeURIComponent(slug)}${rest}`
-export const listProjects = () => json<ProjectSummary[]>('/api/projects')
-export const createProject = (title: string, idea = '') => json<{ slug: string; title: string }>('/api/projects', post({ title, idea }))
-export const deleteProject = (slug: string, title: string) => json<{ deleted: string }>(projectUrl(slug), send('DELETE', { title }))
-/** Everything but its trash and chats: every file's versions ride along. */
-export const projectZip = (slug: string) => projectUrl(slug, '/export?media=all&history=true')
-export function importProject(zip: File) {
-  const form = new FormData()
-  form.append('file', zip)
-  return json<{ slug: string }>('/api/projects/import', { method: 'POST', body: form })
-}
-export const projectVersion = (slug: string) => json<{ version: string }>(projectUrl(slug, '/version'))
-export const projectTree = (slug: string) =>
-  json<{ version: string; nodes: ProjectNode[]; missing: { path: string; state: string }[] }>(projectUrl(slug, '/tree'))
-export const saveProjectFile = (slug: string, path: string, text: string, base: string) =>
-  json<{ sha: string; problems: ProjectProblem[]; stale: ProjectTarget[] }>(
-    projectUrl(slug, `/file?path=${encodeURIComponent(path)}`),
-    send('PUT', { text, base }),
-  )
-export const makeProject = (slug: string, paths: string[], what = '', fresh = false) =>
-  json<MadeAnswer>(projectUrl(slug, '/make'), post({ paths, what: what || null, fresh }))
-export const runProject = (slug: string) => json<{ runs: string[]; refused: Record<string, string> }>(projectUrl(slug, '/run'), post({}))
-export const approveProject = (slug: string, paths: string[]) => json<{ approved: string[] }>(projectUrl(slug, '/approve'), post({ paths }))
-export async function uploadToProject(slug: string, folder: string, chosen: File[]) {
-  const form = new FormData()
-  for (const file of chosen) form.append('files', file)
-  return json<{ placed: string[] }>(projectUrl(slug, `/upload?path=${encodeURIComponent(folder)}`), { method: 'POST', body: form })
-}
-export const projectFile = (slug: string, path: string) => json<ProjectFile>(projectUrl(slug, `/file?path=${encodeURIComponent(path)}`))
-export const projectHistory = (slug: string, path = '') =>
-  json<{ step: string; by: string; at: number; files: { path: string; how: string; to?: string }[] }[]>(
-    projectUrl(slug, `/history${path ? `?path=${encodeURIComponent(path)}` : ''}`),
-  )
-export const projectVersionOf = (slug: string, step: string, path: string) =>
-  json<{ text: string | null }>(projectUrl(slug, `/version-of?step=${encodeURIComponent(step)}&path=${encodeURIComponent(path)}`))
-export const projectUndo = (slug: string, step: string, path = '') => json<{ restored: string[] }>(projectUrl(slug, '/undo'), post({ step, path }))
-export interface ProjectTimeline {
-  shots: (TimelineShot & { path: string; chapter_stem: string })[]
-  tracks: TimelineTrack[]
-}
-export const projectTimeline = (slug: string, chapter = '') =>
-  json<ProjectTimeline>(projectUrl(slug, `/timeline${chapter ? `?chapter=${encodeURIComponent(chapter)}` : ''}`))
-export const noteProject = (slug: string, path: string, at: number, box: number[] | null, text: string) =>
-  json<unknown>(projectUrl(slug, '/note'), post({ path, at, box, text }))
-
-export interface ReadyPicture {
-  path: string
-  state: string
-  score: number | null
-  gate: number | null
-  issues: string[]
-  by: string
-  look?: string
-  shot?: string
-}
-export interface ProjectReady {
-  bible: { id: string; folder: string; noun: string; pictures: ReadyPicture[]; conflicts: number }[]
-  chapters: { stem: string; title: string; keyframes: ReadyPicture[]; rulings: number | null }[]
-  lint: { errors: number; warnings: number }
-  unsure: { path: string; said: string }[]
-  report: boolean
-  run: { clips: number; seconds: number; minutes: number }
-  stops: string
-  ran: boolean
-}
-export const projectReady = (slug: string) => json<ProjectReady>(projectUrl(slug, '/ready'))
-
-export interface ProjectStart {
-  format: { title: string; engine: string; aspect: string; target_seconds: number; shot_seconds: number[] }
-  photos: { path: string; type: string; kind?: string; name?: string; guess: { kind?: string; about?: string; likely?: string[] } }[]
-  placed: { path: string; kind: string; name: string }[]
-  idea: string
-  rounds: { step: string; by: string; at: number; feedback?: string; changes?: string[]; questions?: string[] }[]
-  estimate: { chapters: number; words: number; shots: number; seconds: number; prepare_minutes: number; run_minutes: number }
-  prepared: boolean
-}
-export const projectStart = (slug: string) => json<ProjectStart>(projectUrl(slug, '/start'))
-export const projectFormat = (slug: string, body: Partial<ProjectStart['format']>) =>
-  json<ProjectStart>(projectUrl(slug, '/format'), send('PUT', body))
-export const labelPhoto = (slug: string, path: string, kind: string, name: string) =>
-  json<ProjectStart>(projectUrl(slug, '/label'), post({ path, kind, name }))
-export const framesOf = (slug: string, path: string) => json<{ frames: string[] }>(projectUrl(slug, '/frames'), post({ path }))
-export const prepareProject = (slug: string) => json<{ chat: number; plots: number }>(projectUrl(slug, '/prepare'), post({}))
-export const describeProject = (slug: string, path = 'inbox') => json<{ run: string }>(projectUrl(slug, '/describe'), post({ path }))
-export const deleteProjectFile = (slug: string, path: string) =>
-  json<unknown>(projectUrl(slug, `/file?path=${encodeURIComponent(path)}`), { method: 'DELETE' })
-export const projectStatus = (slug: string, path = '') =>
-  json<ProjectStatus>(projectUrl(slug, `/status${path ? `?path=${encodeURIComponent(path)}` : ''}`))
-export const draftProject = (slug: string, what: 'idea' | 'bible' | 'shots', chapter = '', fresh = false, feedback = '') =>
-  json<{ runs: string[] }>(projectUrl(slug, '/draft'), post({ what, chapter, fresh, feedback }))
-/** A project file as the server serves it, for an <img> or a <video>. */
-export const projectMedia = (slug: string, path: string) => `/output/projects/${slug}/${path.split('/').map(encodeURIComponent).join('/')}`

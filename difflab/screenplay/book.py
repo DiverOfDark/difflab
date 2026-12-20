@@ -1,12 +1,10 @@
-"""Where a plan's steps read the film from and write their answers to: a production's rows, or a project folder.
-
-The steps themselves (`work/plan_runners.py`) and the tools they call are one code path for both; only these
-reads and writes differ. A step keys itself by `scope`, which for a production is its id, as it always was."""
+"""Where a plan's steps read a production from and write their answers to. A step keys itself by `scope`,
+the production's id, so a cached step stays found."""
 
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Protocol
+from typing import Any
 
 from difflab import store
 from difflab.core.settings import Settings
@@ -19,56 +17,11 @@ from difflab.screenplay.rows import Rows, rows_of
 from difflab.tools import direct
 
 
-class Book(Protocol):
-    scope: Any  # the key part every step is cached under
-    common: dict[str, Any]  # what every job of a plan run carries to name its film
-
-    def production(self) -> store.Production: ...
-    def rows(self) -> Rows: ...
-    def chapter(self, given: Any) -> store.Chapter: ...
-    def chapter_ref(self, chapter: store.Chapter) -> Any: ...
-    def run_owner(self, chapter: store.Chapter) -> tuple[int | None, str]: ...
-    def shot_key(self, chapter: store.Chapter, position: int) -> Any: ...
-    def settings(self, tool: str) -> Settings: ...
-    def for_job(self, tool: str) -> dict[str, Any]: ...
-    def by_hand(self) -> tuple[list[store.Member], dict[str, Any]]: ...
-    def style_words(self, path: str, look: str) -> None: ...
-    def put_cast(
-        self, members: dict[str, direct.Member], kept: set[str], last: bool, aliases: dict[str, str],
-        unmatched: list[dict[str, Any]],
-    ) -> None: ...  # fmt: skip
-    def put_references(self, photos: list[str], cut: dict[str, Any], made: str) -> None: ...
-    def plate_cut(self) -> None: ...
-    def put_cards(
-        self, identities: dict[str, dict[str, Any]], conflicts: dict[str, Any], texts: dict[str, Any], pinned: set[str]
-    ) -> None: ...
-    def put_opening(self, arrangement: str) -> None: ...
-    def put_plan(
-        self, chapter: store.Chapter, planned: compiler.Take, chunks: list[dict[str, Any]],
-        changed: list[dict[str, Any]], video: VideoSettings, opening: str, idea: str,
-    ) -> None: ...  # fmt: skip
-    def replan(self, chapter: store.Chapter, outputs: dict[str, Any], opening: str, idea: str) -> None: ...
-    def put_voices(self, voices: dict[str, str]) -> None: ...
-    def put_prose(self, chapter: store.Chapter, position: int, plan: dict[str, Any]) -> None: ...
-    def put_compiled(
-        self, chapter: store.Chapter, position: int, compiled: compiler.Compiled, handed: list[str],
-        problems: list[dict[str, Any]], made: str,
-    ) -> None: ...  # fmt: skip
-    def after_plan(self, chapter: store.Chapter) -> None: ...
-
-
 def of(inputs: dict[str, Any]) -> Book:
-    if inputs.get("project"):
-        from difflab.project.book import FolderBook  # here: the project package reads the screenplay's
-
-        book: Book = FolderBook(str(inputs["project"]))
-        return book
-    return RowsBook(int(inputs["production"]))
+    return Book(int(inputs["production"]))
 
 
-class RowsBook:
-    """A production's rows, as the Production page keeps them."""
-
+class Book:
     def __init__(self, production_id: int) -> None:
         self.id = production_id
         self.scope = production_id

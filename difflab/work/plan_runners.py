@@ -154,7 +154,7 @@ def run_guess_reference(inputs: dict[str, Any], settings: dict[str, Any]) -> dic
     frame = _frame(inputs["path"])
     made = key("guess_reference", 1, photo=frame.pixels, **_fingerprint())
     outputs = _start("guess_reference", made) or {"path": str(inputs["path"]), **guess.guess(frame)}
-    if inputs.get("production") or inputs.get("project"):
+    if inputs.get("production"):
         books.of(inputs).style_words(str(inputs["path"]), str(outputs.get("look") or ""))
     return outputs
 
@@ -685,12 +685,6 @@ def run_refine_idea(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[st
             str(inputs.get("previous") or ""), str(inputs.get("feedback") or ""),
         )  # fmt: skip
     story = draft.story()
-    if inputs.get("project"):
-        from difflab.project.book import FolderBook
-
-        FolderBook(str(inputs["project"])).put_idea(
-            story, list(draft.changes), list(draft.questions), str(inputs.get("feedback") or "")
-        )
     if "production" in inputs:  # a story not yet begun keeps its rounds in the page (`ideas.draft`)
         with store.connect() as connection, store.transaction(connection):
             store.write_idea(

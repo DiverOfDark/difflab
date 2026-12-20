@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from difflab import config
-from difflab.api import assets, chats, gallery, mcp, openai, projects, runs, web
+from difflab.api import assets, chats, gallery, mcp, openai, runs, web
 from difflab.core import hub, profiling
 from difflab.core.settings import Continuity, IngestSettings
 from difflab.models.minimax_h3.settings import VideoSettings
@@ -830,22 +830,13 @@ async def settings_impact(request: Request) -> dict[str, Any]:
 
 # --- chats -------------------------------------------------------------------------------------
 @app.get("/api/chats")
-def list_chats(project: str | None = None) -> list[dict[str, Any]]:
-    """The general chats, or one project's."""
-    return chats.listing(project)
+def list_chats() -> list[dict[str, Any]]:
+    return chats.listing()
 
 
 @app.post("/api/chats")
-async def start_chat(request: Request) -> dict[str, Any]:
-    """`project` binds the chat to a project: its agent, with the project's tools."""
-    body = dict(await request.json()) if (await request.body()) else {}
-    return _chatting(lambda: chats.start(str(body["project"]) if body.get("project") else None))
-
-
-@app.post("/api/chats/{chat_id}/messages/{message_id}/undo")
-def chat_undo_reply(chat_id: int, message_id: int) -> dict[str, Any]:
-    """Every file that reply of a project's agent changed, put back."""
-    return _chatting(lambda: chats.undo_reply(chat_id, message_id))
+def start_chat() -> dict[str, Any]:
+    return _chatting(chats.start)
 
 
 @app.get("/api/chats/{chat_id}")
@@ -881,8 +872,6 @@ async def say_in_chat(chat_id: int, request: Request) -> dict[str, Any]:
             str(body.get("text", "")),
             media,
             bool(body.get("queue")),
-            str(body.get("open") or ""),
-            str(body.get("selection") or ""),
         )
     )
 
@@ -1177,7 +1166,7 @@ def run_file(run_id: str, path: str) -> FileResponse:
     return _under(config.RUNS_DIR / Path(run_id).name, path)
 
 
-SERVED_OUTPUT = ("blobs", "images", "videos", "projects")  # every path a job delivers, or an event names, is under one
+SERVED_OUTPUT = ("blobs", "images", "videos")  # every path a job delivers, or an event names, is under one
 
 
 @app.get("/api/results")
@@ -1215,7 +1204,7 @@ def output_file(path: str) -> FileResponse:
     # Not the rest of output/: it holds the database, with the saved Hugging Face and Civitai tokens,
     # and in the container the weights.
     folder, _, rest = path.partition("/")
-    if folder not in SERVED_OUTPUT or (folder == "projects" and ".difflab" in rest.split("/")):
+    if folder not in SERVED_OUTPUT:
         raise HTTPException(404, "no such file")
     return _under(config.OUTPUT_DIR / folder, rest)
 
@@ -1233,9 +1222,6 @@ def _job_from(data: Any) -> Job:
         return Job.of(data)
     except (TypeError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
-
-
-app.include_router(projects.router)
 
 
 # --- the page ------------------------------------------------------------------------------------

@@ -72,7 +72,7 @@ make stale before you commit to it.
   RunPod's live price and stock and an estimate of what a 15 s shot takes and costs on it; an RTX 3090,
   4090 or 5090 until changed), billed by the second. Only Secure Cloud: RunPod put a Community Cloud pod
   on a host that could not mount the global volume. The first pod creates
-  a global volume named `difflab` that any GPU in any region can mount, for projects and results. The
+  a global volume named `difflab` that any GPU in any region can mount, for productions and results. The
   first pod downloads the models (~96 GB) and keeps a copy on the volume; later pods copy it onto their
   own disk and load from there.
 

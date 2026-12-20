@@ -43,7 +43,6 @@ from difflab.models.minimax_h3 import config as h3_config
 from difflab.models.minimax_h3 import pipeline, vae
 from difflab.models.minimax_h3 import prompts as video_prompts
 from difflab.models.minimax_h3.settings import VideoPromptSettings, VideoSettings
-from difflab.project.runners import PROJECT_RUNNERS
 from difflab.screenplay import compiler, drawn, made, words
 from difflab.screenplay import production as production_module
 from difflab.screenplay.looks import Form
@@ -126,7 +125,7 @@ def run_chat(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]
         return chat.reply(int(inputs["message"]), ChatSettings(**settings), **shaped)
     from difflab.api import harness  # not at the top: the API imports the work package
 
-    offered, briefing = harness.prepare(int(inputs["message"]))
+    offered, briefing = harness.prepare()
     said = chat.reply(int(inputs["message"]), ChatSettings(**settings), tools=offered, briefing=briefing, **shaped)
     harness.after_reply(int(inputs["message"]), offered)
     return said
@@ -944,15 +943,9 @@ def run_judge(inputs: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any
     # The rewrite edits an H3 caption's sections; an LTX prompt is retaken on a new seed as it stands.
     if kind != "clip" or passed or not prompt or "subject_definitions:" not in prompt:
         return out
-    if inputs.get("project"):
-        from difflab.project.build import retrying  # here: the project package imports this module's callers
-
-        if not retrying(str(inputs["project"])):
+    with store.connect() as connection:
+        if not made.retrying(connection, int(inputs["production"])):
             return out
-    else:
-        with store.connect() as connection:
-            if not made.retrying(connection, int(inputs["production"])):
-                return out
     # Here and not in its own job: the VLM is loaded for the verdict, and the retake waits on both.
     try:
         revised = judge.revise(frames, prompt, verdict)
@@ -1016,6 +1009,5 @@ RUNNERS: dict[str, Runner] = {
     "extend_photo": run_extend_photo,
     "judge": run_judge,
     **PLAN_RUNNERS,
-    **PROJECT_RUNNERS,
     "transcribe": run_transcribe,
 }

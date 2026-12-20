@@ -223,7 +223,7 @@ def _announce(path: Path, media: str, name: str, seed: int | None) -> None:
         )
     )
     # `media` is already `store.IMAGE` / `store.VIDEO`. The row carries the step, which is how the next
-    # job in a project's list finds this file and how a re-run knows not to make it again.
+    # job of its run finds this file and how a re-run knows not to make it again.
     record.artifact_made(path, media, seed)
 
 

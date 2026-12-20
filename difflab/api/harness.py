@@ -17,7 +17,6 @@ from typing import Any
 from difflab import config, prompts, store
 from difflab.api import assets, director, mcp, runs, web
 from difflab.models import exl3vl
-from difflab.project import tools as project_tools
 from difflab.store import chats
 from difflab.work import queue
 
@@ -32,8 +31,6 @@ LOOK = {
     "summary, or any a tool returned.",
     "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
 }
-READING = ("status", "tree", "read", "find", "look")  # a project's: asked again once its files have changed
-WRITING = ("write", "edit", "move", "delete", "make", "draft", "approve", "check", "cut_reference")
 SAME_MOST = 2  # runs of one call, its tool and arguments alike, after a message from the person; `run` follows freely
 REPEATED = f"Not run: the same call, arguments and all, was already made {SAME_MOST} times since the person spoke."
 STOPPED_REPEAT = "*Stopped: {} was asked for again with the same arguments. Say how to go on.*"
@@ -55,19 +52,9 @@ def tools() -> list[dict[str, Any]]:
     return listed
 
 
-def prepare(message_id: int | None = None) -> tuple[list[dict[str, Any]], str]:
-    """The tools a reply may call and what the system prompt is told about them: a project's chat has its own."""
-    project = _project_of(message_id) if message_id is not None else None
-    if project:
-        return project_tools.offered(), prompts.PROJECT_AGENT_PROMPT
+def prepare() -> tuple[list[dict[str, Any]], str]:
+    """The tools a reply may call and what the system prompt is told about them."""
     return tools(), prompts.CHAT_TOOLS_PROMPT
-
-
-def _project_of(message_id: int) -> str | None:
-    with store.connect() as connection:
-        message = chats.message(connection, message_id)
-        chat = chats.chat(connection, message.chat_id) if message is not None else None
-    return chat.project if chat is not None else None
 
 
 def after_reply(message_id: int, offered: list[dict[str, Any]]) -> None:
@@ -77,9 +64,6 @@ def after_reply(message_id: int, offered: list[dict[str, Any]]) -> None:
     if answer is None:
         return
     words, made = exl3vl.tool_calls(answer.text, offered)
-    project = _project_of(message_id)
-    if project:
-        project_tools.replied(project, answer.chat_id, time.time())
     if not made:
         with store.connect() as connection, store.transaction(connection):
             deliver(connection, answer.chat_id)
@@ -156,16 +140,8 @@ def _run(message: chats.Message, allowed: bool = False) -> None:
     call = message.calls[0]
     name, given = call["name"], dict(call["arguments"])
     earlier = [one for one in _since_person(message) if _same(one, message) and one.text != REPEATED]
-    if name in READING and earlier:
-        # A look again after a write is a new question: the folder it reads has moved since.
-        since = [one for one in _since_person(message) if one.id > earlier[-1].id]
-        earlier = [] if any(one.calls[0]["name"] in WRITING for one in since) else earlier
     if name != "run" and len(earlier) >= SAME_MOST:
         _write(message.id, state=chats.DONE, text=REPEATED)
-        return
-    project = _project_of(message.id)
-    if project and (name in project_tools.NAMES or name in ("fetch_image", "cancel_run") or given.get("save_to")):
-        _run_project(message, project, name, given, allowed, earlier)
         return
     try:
         if name in ASKED and not allowed:
@@ -195,63 +171,13 @@ def _run(message: chats.Message, allowed: bool = False) -> None:
     _write(message.id, state=chats.DONE, text=text, media=media)
 
 
-def _run_project(
-    message: chats.Message, slug: str, name: str, given: dict[str, Any], allowed: bool, earlier: list[chats.Message]
-) -> None:
-    """A project chat's own call: its writes go into the reply's history step, and a stop asks for Allow."""
-    with store.connect() as connection:
-        said = chats.messages(connection, message.chat_id)
-    reply = max((one.id for one in said if one.role == chats.ASSISTANT and one.id < message.id), default=0)
-    try:
-        if name == "cancel_run":
-            found = runs.one(str(given.get("run_id") or ""))
-            if found is None or (found.get("spec") or {}).get("project") != slug:
-                raise LookupError("only this project's runs can be cancelled here")
-            if not allowed:
-                raise project_tools.Ask(f"cancel run {given['run_id']} ({found.get('title', '')})")
-            text, media = _read(asyncio.run(mcp._call(name, given, "", _staying)))
-            _write(message.id, state=chats.DONE, text=text, media=media)
-            return
-        if name == "fetch_image":
-            text, media = web.call(name, {"url": given["url"]})
-            kept = project_tools._save(slug, {"status": "done", "artifacts": [{"path": media[0], "kind": "image"}]},
-                                       str(given.get("save_to") or ""))  # fmt: skip
-            _write(message.id, state=chats.DONE, text=f"{text} {kept.text}", media=kept.media)
-            return
-        if name in ("make_picture", "make_clip"):
-            spec = {"kind": "saved", "save_to": str(given.pop("save_to", "") or "")}
-            project_tools.refuse_save(slug, spec["save_to"])
-            given["photos"] = project_tools.photos_of(slug, [str(p) for p in given.get("photos") or []])
-            text, _ = _read(asyncio.run(mcp._call(name, given, "", _staying)))
-            _follow(message, str(json.loads(text)["run_id"]), float("inf"), said=text, project={"slug": slug, **spec})
-            return
-        answer = project_tools.call(slug, message.chat_id, reply, name, given, allowed)
-    except project_tools.Ask as asking:
-        if any(one.text == DECLINED for one in earlier):
-            _write(message.id, state=chats.DONE, text=DECLINED)
-        else:
-            _write(message.id, state=chats.ASKING, text=str(asking))
-        return
-    except (LookupError, ValueError, TypeError, OSError) as problem:
-        _write(message.id, state=chats.FAILED, error=f"{type(problem).__name__}: {problem}")
-        return
-    if isinstance(answer, project_tools.Follow):
-        _follow(message, answer.run, float("inf"), said=answer.text, project={"slug": slug, **answer.after})
-        return
-    _write(message.id, state=chats.DONE, text=answer.text, media=answer.media)
-
-
-def _follow(
-    message: chats.Message, run_id: str, wait: float, said: str = "", project: dict[str, Any] | None = None
-) -> None:
+def _follow(message: chats.Message, run_id: str, wait: float, said: str = "") -> None:
     """The call waits for the run; `run` is one the chat only follows, so stopping the chat does not cancel it."""
     if runs.one(run_id) is None:
         raise LookupError(f"no run {run_id!r}")
     call = {**message.calls[0], "until": time.time() + wait if wait != float("inf") else None}
     if message.calls[0]["name"] == "run":
         call["follows"] = True
-    if project is not None:
-        call["project"] = project
     call = {k: v for k, v in call.items() if v is not None}
     _write(message.id, state=chats.WRITING, run_id=run_id, calls=[call], text=said)
     if wait <= 0:
@@ -266,13 +192,6 @@ def _answer_run(message: chats.Message) -> None:
     found = runs.one(message.run_id)
     if found is None:
         _write(message.id, state=chats.FAILED, error=f"run {message.run_id} is gone")
-        return
-    spec = message.calls[0].get("project")
-    if spec:
-        answer = project_tools.after(str(spec["slug"]), spec, found)
-        state = chats.FAILED if found["status"] in ("failed", "cancelled") else chats.DONE
-        error = f"the run {found['status']}: {found.get('error', '')}" if state == chats.FAILED else ""
-        _write(message.id, state=state, text=answer.text, media=answer.media, error=error)
         return
     summary = json.loads(mcp._described(found, "")[0]["text"])
     summary.pop("made", None)

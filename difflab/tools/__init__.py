@@ -99,8 +99,5 @@ TOOLS: tuple[Tool, ...] = (
     Tool("plan_shots", 1, ("load VLM", "plan"), DirectorSettings, "the whole chapter, shot by shot"),
     Tool("write_shot", 1, ("load VLM", "write"), DirectorSettings, "one shot's prose"),
     Tool("compile_shot", 1, ("compile",), None, "the caption H3 is handed, and the pictures with it"),
-    Tool("describe_inbox", 1, ("describe",), None, "a project's unplaced photos: what each shows, who it likely is"),
-    Tool("cut_reference", 1, ("load VLM", "find", "cut"), DirectorSettings, "one member cut out of one photo"),
-    Tool("check_project", 1, ("load VLM", "rule"), DirectorSettings, "a project's plan or cast against the story"),
     Tool("transcribe", 1, ("load", "transcribe"), SpeechSettings, "speech to timed text, Whisper large-v3-turbo"),
 )

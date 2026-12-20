@@ -71,7 +71,7 @@ def improve(
 
 def draft(
     idea: str, photos: list[str], take_seconds: float, seconds: float, feedback: str = "", previous: str = "",
-    round_: int = 1, asked_by: str = "person", project: str = "",
+    round_: int = 1, asked_by: str = "person",
 ) -> str:  # fmt: skip
     """A round for a story not yet begun: the same job, its answer kept only in its run."""
     feedback = " ".join(feedback.split())
@@ -87,15 +87,14 @@ def draft(
     with store.connect() as connection, store.transaction(connection):
         run_id = store.next_run_id(connection, datetime.now().strftime("%Y-%m-%d-%H%M%S"))
         store.add_run(
-            connection, run_id, title=f"{'project' if project else 'new production'} · idea round {round_}",
-            asked_by=asked_by, scope=f"project:{project}:idea" if project else "idea:draft",
+            connection, run_id, title=f"new production · idea round {round_}",
+            asked_by=asked_by, scope="idea:draft",
             spec={"round": round_, "items": [f"round {round_}"]},
         )  # fmt: skip
         store.add_job(
             connection, run_id, "refine_idea",
             {"round": round_, "idea": idea, "photos": found, "take_seconds": round(take_seconds, 1),
-             "seconds": round(seconds, 2), "previous": previous, "feedback": feedback,
-             **({"project": project} if project else {})},
+             "seconds": round(seconds, 2), "previous": previous, "feedback": feedback},
             label=f"revise round {round_ - 1}" if previous else f"rewrite the idea, round {round_}",
             settings=settings.for_job("refine_idea"),
         )  # fmt: skip

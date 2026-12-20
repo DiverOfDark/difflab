@@ -191,7 +191,7 @@ def _shown(media: list[str], labelled: bool = False) -> list[str | Image.Image]:
     for name in media:
         path = Path(name) if Path(name).is_absolute() else config.OUTPUT_DIR / name
         label = f"{_where(path)}:" if labelled else ""
-        if not path.is_file():  # a reply failed on a project's picture deleted after the chat saw it
+        if not path.is_file():  # a reply failed on a picture deleted after the chat saw it
             parts.append(f"({_where(path)}, shown earlier, is no longer there)")
         elif path.suffix.lower() in VIDEO:
             frames, every = _frames(path)
